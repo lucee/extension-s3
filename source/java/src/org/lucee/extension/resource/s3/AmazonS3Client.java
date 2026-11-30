@@ -14,14 +14,18 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 import org.lucee.extension.resource.s3.region.RegionFactory;
 
+import com.amazonaws.AmazonClientException;
 import com.amazonaws.AmazonServiceException;
 import com.amazonaws.AmazonWebServiceRequest;
 import com.amazonaws.ClientConfiguration;
 import com.amazonaws.HttpMethod;
 import com.amazonaws.Protocol;
 import com.amazonaws.SdkClientException;
+import com.amazonaws.auth.AWSCredentials;
+import com.amazonaws.auth.AWSCredentialsProvider;
 import com.amazonaws.auth.AWSStaticCredentialsProvider;
 import com.amazonaws.auth.BasicAWSCredentials;
+import com.amazonaws.auth.DefaultAWSCredentialsProviderChain;
 import com.amazonaws.client.builder.AwsClientBuilder.EndpointConfiguration;
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.AmazonS3ClientBuilder;
@@ -84,7 +88,7 @@ public class AmazonS3Client implements AmazonS3 {
 			Boolean pathStyleAccess, Boolean ssl, S3HttpPoolSettings httpPool, Log log) throws S3Exception {
 
 		S3HttpPoolSettings poolSettings = httpPool == null ? S3HttpPoolSettings.fromEnv() : httpPool;
-		String key = accessKeyId + ":" + secretAccessKey + ":" + host + ":" + (region == null ? "default-region" : S3.toString(region)) + ":" + pathStyleAccess + ":" + ssl + ":"
+		String key = S3Util.credentialsCacheKey(accessKeyId, secretAccessKey) + ":" + host + ":" + (region == null ? "default-region" : S3.toString(region)) + ":" + pathStyleAccess + ":" + ssl + ":"
 				+ poolSettings.toCacheKey();
 		AmazonS3Client client = pool.get(key);
 		if (client == null || client.isExpired()) {
@@ -94,7 +98,8 @@ public class AmazonS3Client implements AmazonS3 {
 					// LDEV-7004: other threads can still use the expired client, it is shut down once it is idle
 					if (existing != null) existing.removeFromPool();
 					pool.put(key, client = new AmazonS3Client(accessKeyId, secretAccessKey, host, region, key, liveTimeout, pathStyleAccess, ssl, poolSettings, log));
-					if (log != null) log.debug("S3", "create client for  [" + accessKeyId + ":...@" + host + "] maxConnections=" + poolSettings.getEffectiveMaxConnections());
+					if (log != null) log.debug("S3", "create client for  [" + (S3Util.hasExplicitCredentials(accessKeyId, secretAccessKey) ? accessKeyId : "default-chain") + ":...@" + host
+							+ "] maxConnections=" + poolSettings.getEffectiveMaxConnections());
 				}
 				else {
 					client = existing;
@@ -123,7 +128,13 @@ public class AmazonS3Client implements AmazonS3 {
 
 	public AmazonS3 create() throws S3Exception {
 		AmazonS3ClientBuilder builder = AmazonS3ClientBuilder.standard();
-		builder.withCredentials(new AWSStaticCredentialsProvider(new BasicAWSCredentials(accessKeyId, secretAccessKey)));
+		if (S3Util.hasExplicitCredentials(accessKeyId, secretAccessKey)) {
+			builder.withCredentials(new AWSStaticCredentialsProvider(new BasicAWSCredentials(accessKeyId, secretAccessKey)));
+		}
+		else {
+			// LDEV-7042: EC2 instance role, ECS task role, env vars, system properties, ~/.aws profile
+			builder.withCredentials(new DefaultChainCredentialsProvider());
+		}
 
 		ClientConfiguration config = new ClientConfiguration();
 		httpPool.apply(config);
@@ -160,8 +171,35 @@ public class AmazonS3Client implements AmazonS3 {
 			if (log != null) log.debug("S3", "pathStyleAccess=true (auto-detected: unrecognised host [" + host + "])");
 		}
 
-		builder.withRequestHandlers(new S3HttpPoolMonitor(httpPool, log, accessKeyId + ":...@" + host));
+		builder.withRequestHandlers(new S3HttpPoolMonitor(httpPool, log, (S3Util.hasExplicitCredentials(accessKeyId, secretAccessKey) ? accessKeyId : "default-chain") + ":...@" + host));
 		return builder.build();
+	}
+
+	/**
+	 * Wraps {@link DefaultAWSCredentialsProviderChain} so a missing chain produces a clear error.
+	 * The AWS SDK caches and refreshes the credentials; this wrapper is built once per client (LDEV-7042).
+	 */
+	private static final class DefaultChainCredentialsProvider implements AWSCredentialsProvider {
+		private final AWSCredentialsProvider chain = new DefaultAWSCredentialsProviderChain();
+
+		@Override
+		public AWSCredentials getCredentials() {
+			try {
+				return chain.getCredentials();
+			}
+			catch (AmazonClientException e) {
+				throw new AmazonClientException("No S3 credentials found. "
+						+ "Set accessKeyId and secretAccessKey (function arguments, Application.cfc, LUCEE_S3_ACCESSKEYID / LUCEE_S3_SECRETACCESSKEY, or the s3:// URL), "
+						+ "or provide credentials through the AWS default credentials provider chain "
+						+ "(AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, Java system properties aws.accessKeyId / aws.secretKey, "
+						+ "the ~/.aws credentials profile, an ECS task role, or an EC2 instance role).", e);
+			}
+		}
+
+		@Override
+		public void refresh() {
+			chain.refresh();
+		}
 	}
 
 	private static boolean isKnownCloudProvider(String host) {

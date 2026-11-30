@@ -221,12 +221,13 @@ public abstract class S3Function extends BIF {
 		}
 
 		// application context — load the full S3Properties (includes ssl, pathStyleAccess, etc.)
+		S3Properties appProps = null;
 		try {
 			Struct appData = S3Properties.getApplicationData(pc);
 			if (appData != null) {
-				S3Properties props = S3Properties.load(pc, appData, null);
-				if (props != null && !Util.isEmpty(props.getAccessKeyId(), true) && !Util.isEmpty(props.getSecretAccessKey(), true)) {
-					return props;
+				appProps = S3Properties.load(pc, appData, null);
+				if (appProps != null && !Util.isEmpty(appProps.getAccessKeyId(), true) && !Util.isEmpty(appProps.getSecretAccessKey(), true)) {
+					return appProps;
 				}
 			}
 		}
@@ -254,13 +255,35 @@ public abstract class S3Function extends BIF {
 		String strSsl = S3Util.getSystemPropOrEnvVar("lucee.s3.ssl", null);
 		Boolean ssl = Util.isEmpty(strSsl, true) ? null : CFMLEngineFactory.getInstance().getCastUtil().toBoolean(strSsl.trim(), null);
 
-		if (Util.isEmpty(secretAccessKey, true) || Util.isEmpty(accessKeyId, true)) throw CFMLEngineFactory.getInstance().getExceptionUtil().createApplicationException(
-				"missing S3 credentials",
-				"you can define the credentials as argument for the function [accessKeyId, secretAccessKey], in the application.cfc [this.s3.accessKeyId, this.s3.secretAccessKey] or in the system properties/environment variables [lucee.s3.secretaccesskey,lucee.s3.accesskeyid]");
+		if (!Util.isEmpty(secretAccessKey, true) && !Util.isEmpty(accessKeyId, true)) {
+			S3Properties props = new S3Properties();
+			props.setSecretAccessKey(secretAccessKey);
+			props.setAccessKeyId(accessKeyId);
+			props.setCustomCredentials(false);
+			if (!Util.isEmpty(host, true)) {
+				props.setHost(host);
+				props.setCustomHost(true);
+			}
+			else props.setCustomHost(false);
+			if (cacheRegion != null) props.setCacheRegion(cacheRegion.booleanValue());
+			if (pathStyleAccess != null) props.setPathStyleAccess(pathStyleAccess);
+			if (ssl != null) props.setSsl(ssl);
+			props.setHttpPool(S3HttpPoolSettings.fromEnv());
+			return props;
+		}
+
+		// LDEV-7042: no explicit credentials — use the AWS default credentials provider chain
+		if (appProps != null) {
+			if (Util.isEmpty(appProps.getHost(), true) && !Util.isEmpty(host, true)) {
+				appProps.setHost(host);
+				appProps.setCustomHost(true);
+			}
+			if (pathStyleAccess != null && appProps.getPathStyleAccess() == null) appProps.setPathStyleAccess(pathStyleAccess);
+			if (ssl != null && appProps.getSsl() == null) appProps.setSsl(ssl);
+			return appProps;
+		}
 
 		S3Properties props = new S3Properties();
-		props.setSecretAccessKey(secretAccessKey);
-		props.setAccessKeyId(accessKeyId);
 		props.setCustomCredentials(false);
 		if (!Util.isEmpty(host, true)) {
 			props.setHost(host);
@@ -271,7 +294,6 @@ public abstract class S3Function extends BIF {
 		if (pathStyleAccess != null) props.setPathStyleAccess(pathStyleAccess);
 		if (ssl != null) props.setSsl(ssl);
 		props.setHttpPool(S3HttpPoolSettings.fromEnv());
-
 		return props;
 	}
 
