@@ -30,7 +30,7 @@ Lucee 5.4 and 6.0 bundle v2 of the extension. v2 is a complete rewrite using the
 
 ## Configuration
 
-Settings can be provided in three ways, applied in this order of precedence: **inline URL** > **Application.cfc** > **environment variables / system properties**.
+Settings can be provided in three ways, applied in this order of precedence: **inline URL** > **Application.cfc** > **environment variables / system properties**. If no access key and secret are set, the AWS default credentials provider chain is used (for example an EC2 instance role).
 
 ### Application.cfc
 
@@ -83,6 +83,20 @@ component {
 
 Pool messages are written to the S3 log channel (`s3` or `application`). When the pool is exhausted you get an ERROR with `Timeout waiting for connection from pool`; high utilization logs WARN at most once per minute.
 
+### AWS default credentials (EC2 instance role, ECS, profiles)
+
+If no access key and secret are set (in the URL, Application.cfc, or `LUCEE_S3_*` environment variables), the extension uses the AWS SDK default credentials provider chain. That picks up credentials from, in order:
+
+- `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (and optional `AWS_SESSION_TOKEN`)
+- Java system properties `aws.accessKeyId` / `aws.secretKey`
+- The `~/.aws/credentials` profile
+- An ECS task role
+- An EC2 instance role (instance profile)
+
+Temporary credentials from a role are refreshed by the SDK. You can still set `host`, `defaultLocation`, `ssl`, `pathStyleAccess` and pool settings as usual, without setting a key.
+
+This applies to `s3://` paths and to the `s3*()` functions. On a host that is not on AWS (for example a local MinIO server) you still need to set credentials; otherwise the first request fails with a message that no credentials were found in the chain.
+
 Region is derived from a cached bucket lookup, an explicit `defaultLocation`, or from the endpoint host for **custom** providers (e.g. `s3.eu-central-1.wasabisys.com` → `eu-central-1`). AWS uses `getBucketLocation` per bucket when no cached region exists. Expired SDK clients are shut down when replaced so their HTTP connections are released back to the OS.
 
 ### Inline URL Credentials
@@ -106,7 +120,7 @@ s3://{accessKeyId}:{secretKey}@/{bucket}/path/to/file.txt
 
 ### Virtual File System
 
-With credentials configured, all standard Lucee file functions work against S3 using `s3:///` paths (three slashes — host is omitted, third slash starts the bucket):
+With credentials configured (including an instance role or the AWS default chain), all standard Lucee file functions work against S3 using `s3:///` paths (three slashes — host is omitted, third slash starts the bucket):
 
 ```javascript
 fileWrite("s3:///my-bucket/hello.txt", "Hello World");
