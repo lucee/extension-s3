@@ -63,6 +63,12 @@ public class S3Util {
 		return a.equals(b);
 	}
 
+
+	/** true when host is empty or the AWS default, i.e. it was not set as a custom endpoint */
+	public static boolean isUnsetOrDefaultHost(String host) {
+		return Util.isEmpty(host, true) || S3.DEFAULT_HOST.equalsIgnoreCase(host);
+	}
+
 	public static String extractLocationFromHostIfNecessary(String location, String host) {
 		if (!Util.isEmpty(location, true)) return location.trim();
 		if (!Util.isEmpty(host, true) && host.startsWith("s3.")) {
