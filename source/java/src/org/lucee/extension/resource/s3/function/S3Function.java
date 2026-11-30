@@ -267,13 +267,47 @@ public abstract class S3Function extends BIF {
 		String strSsl = S3Util.getSystemPropOrEnvVar("lucee.s3.ssl", null);
 		Boolean ssl = Util.isEmpty(strSsl, true) ? null : CFMLEngineFactory.getInstance().getCastUtil().toBoolean(strSsl.trim(), null);
 
-		if (Util.isEmpty(secretAccessKey, true) || Util.isEmpty(accessKeyId, true)) throw CFMLEngineFactory.getInstance().getExceptionUtil().createApplicationException(
-				"missing S3 credentials",
-				"you can define the credentials as argument for the function [accessKeyId, secretAccessKey], in the application.cfc [this.s3.accessKeyId, this.s3.secretAccessKey] or in the system properties/environment variables [lucee.s3.secretaccesskey,lucee.s3.accesskeyid]");
+		if (!Util.isEmpty(secretAccessKey, true) && !Util.isEmpty(accessKeyId, true)) {
+			S3Properties props = new S3Properties();
+			props.setSecretAccessKey(secretAccessKey);
+			props.setAccessKeyId(accessKeyId);
+			props.setCustomCredentials(false);
+			if (!Util.isEmpty(host, true)) {
+				props.setHost(host);
+				props.setCustomHost(true);
+			}
+			else props.setCustomHost(false);
+			if (cacheRegion != null) props.setCacheRegion(cacheRegion.booleanValue());
+			if (pathStyleAccess != null) props.setPathStyleAccess(pathStyleAccess);
+			if (ssl != null) props.setSsl(ssl);
+			props.setHttpPool(S3HttpPoolSettings.fromEnv());
+
+			// the credentials (and the host) come from the environment, the other settings of this.s3
+			// still apply, same as in S3ResourceProvider.loadWithNewPattern() (LDEV-6848)
+			if (appProps != null) {
+				if (appProps.getPathStyleAccess() != null) props.setPathStyleAccess(appProps.getPathStyleAccess());
+				if (appProps.getSsl() != null) props.setSsl(appProps.getSsl());
+				if (!Util.isEmpty(appProps.getDefaultLocation(), true)) props.setDefaultLocation(appProps.getDefaultLocation());
+				if (appProps.getACL() != null) props.setACL(appProps.getACL());
+				if (appProps.getHttpPool() != null) props.setHttpPool(appProps.getHttpPool());
+			}
+			applyBucketSuffix(pc, props);
+			return props;
+		}
+
+		// LDEV-7042: no explicit credentials — use the AWS default credentials provider chain
+		if (appProps != null) {
+			if (Util.isEmpty(appProps.getHost(), true) && !Util.isEmpty(host, true)) {
+				appProps.setHost(host);
+				appProps.setCustomHost(true);
+			}
+			if (pathStyleAccess != null && appProps.getPathStyleAccess() == null) appProps.setPathStyleAccess(pathStyleAccess);
+			if (ssl != null && appProps.getSsl() == null) appProps.setSsl(ssl);
+			applyBucketSuffix(pc, appProps);
+			return appProps;
+		}
 
 		S3Properties props = new S3Properties();
-		props.setSecretAccessKey(secretAccessKey);
-		props.setAccessKeyId(accessKeyId);
 		props.setCustomCredentials(false);
 		if (!Util.isEmpty(host, true)) {
 			props.setHost(host);
@@ -284,18 +318,7 @@ public abstract class S3Function extends BIF {
 		if (pathStyleAccess != null) props.setPathStyleAccess(pathStyleAccess);
 		if (ssl != null) props.setSsl(ssl);
 		props.setHttpPool(S3HttpPoolSettings.fromEnv());
-
-		// the credentials (and the host) come from the environment, the other settings of this.s3
-		// still apply, same as in S3ResourceProvider.loadWithNewPattern() (LDEV-6848)
-		if (appProps != null) {
-			if (appProps.getPathStyleAccess() != null) props.setPathStyleAccess(appProps.getPathStyleAccess());
-			if (appProps.getSsl() != null) props.setSsl(appProps.getSsl());
-			if (!Util.isEmpty(appProps.getDefaultLocation(), true)) props.setDefaultLocation(appProps.getDefaultLocation());
-			if (appProps.getACL() != null) props.setACL(appProps.getACL());
-			if (appProps.getHttpPool() != null) props.setHttpPool(appProps.getHttpPool());
-		}
 		applyBucketSuffix(pc, props);
-
 		return props;
 	}
 

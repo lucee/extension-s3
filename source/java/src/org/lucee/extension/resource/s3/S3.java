@@ -154,7 +154,7 @@ public class S3 {
 
 	public static S3 getInstance(S3Properties props, long cache, Config config) {
 
-		String keyS3 = props.getAccessKeyId() + ":" + props.getSecretAccessKey() + ":" + props.getHost() + ":" + props.getDefaultLocation() + ":" + cache + ":" + props.getPathStyleAccess() + ":" + props.getSsl() + ":"
+		String keyS3 = S3Util.credentialsCacheKey(props.getAccessKeyId(), props.getSecretAccessKey()) + ":" + props.getHost() + ":" + props.getDefaultLocation() + ":" + cache + ":" + props.getPathStyleAccess() + ":" + props.getSsl() + ":"
 				+ props.getHttpPool().toCacheKey()
 				+ (props.getBucketSuffix().isEmpty() ? "" : ":" + props.getBucketSuffix().toCacheKey());
 		S3 s3 = instances.get(keyS3);
@@ -178,7 +178,7 @@ public class S3 {
 						}
 					}
 
-					String keyCache = props.getAccessKeyId() + ":" + props.getSecretAccessKey() + ":" + props.getHostWithoutRegion() + ":" + cache;
+					String keyCache = S3Util.credentialsCacheKey(props.getAccessKeyId(), props.getSecretAccessKey()) + ":" + props.getHostWithoutRegion() + ":" + cache;
 					S3Cache c = caches.get(keyCache);
 					if (c == null) {
 						synchronized (caches) {
@@ -3339,8 +3339,7 @@ public class S3 {
 	}
 
 	private AmazonS3Client getAmazonS3(String bucketName, String strRegion, Boolean pathStyleAccess) throws S3Exception {
-		if (Util.isEmpty(accessKeyId) || Util.isEmpty(secretAccessKey)) throw new S3Exception("Could not found an accessKeyId/secretAccessKey");
-
+		// LDEV-7042: empty credentials are allowed; AmazonS3Client uses the AWS default credentials provider chain
 		Region region = toRegion(bucketName, strRegion);
 
 		return AmazonS3Client.get(accessKeyId, secretAccessKey, host, region, liveTimeout, pathStyleAccess, ssl, httpPool, log);
