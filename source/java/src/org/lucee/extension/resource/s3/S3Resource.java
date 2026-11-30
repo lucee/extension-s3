@@ -531,7 +531,7 @@ public class S3Resource extends ResourceSupport {
 			S3Resource f = (S3Resource) from;
 			S3Resource t = (S3Resource) to;
 			// whe have the same container
-			if (f.s3.getAccessKeyId().equals(t.s3.getAccessKeyId()) && f.s3.getSecretAccessKey().equals(t.s3.getSecretAccessKey())) {
+			if (S3Util.sameCredentials(f.s3.getAccessKeyId(), f.s3.getSecretAccessKey(), t.s3.getAccessKeyId(), t.s3.getSecretAccessKey())) {
 				s3.copyObject(f.bucketName, f.objectName, t.bucketName, t.objectName, toACL(t.acl), t.location);
 				return;
 			}
@@ -549,7 +549,7 @@ public class S3Resource extends ResourceSupport {
 		if (!(target instanceof S3Resource)) return null;
 		S3Resource t = (S3Resource) target;
 		if (isRoot() || isBucket() || t.isRoot() || t.isBucket()) return null;
-		if (!s3.getAccessKeyId().equals(t.s3.getAccessKeyId()) || !s3.getSecretAccessKey().equals(t.s3.getSecretAccessKey())) return null;
+		if (!S3Util.sameCredentials(s3.getAccessKeyId(), s3.getSecretAccessKey(), t.s3.getAccessKeyId(), t.s3.getSecretAccessKey())) return null;
 		if (bucketName.equals(t.bucketName)) {
 			String src = objectName + "/";
 			String trg = t.objectName + "/";
@@ -589,7 +589,7 @@ public class S3Resource extends ResourceSupport {
 			S3Resource s3Src = (S3Resource) src;
 			S3Resource s3Trg = (S3Resource) trg;
 			// we have the same container
-			if (s3Trg.s3.getAccessKeyId().equals(s3Src.s3.getAccessKeyId()) && s3Trg.s3.getSecretAccessKey().equals(s3Src.s3.getSecretAccessKey())) {
+			if (S3Util.sameCredentials(s3Trg.s3.getAccessKeyId(), s3Trg.s3.getSecretAccessKey(), s3Src.s3.getAccessKeyId(), s3Src.s3.getSecretAccessKey())) {
 				s3.moveObject(s3Src.bucketName, s3Src.objectName, s3Trg.bucketName, s3Trg.objectName, toACL(s3Trg.acl), s3Trg.location);
 				return;
 			}

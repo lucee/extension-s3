@@ -191,16 +191,21 @@ public final class S3ResourceProvider implements ResourceProvider {
 			}
 
 			if (prop != null) {
-				// we only update the credntials if they are complete
+				// we only update the credentials if they are complete
 				if (!Util.isEmpty(prop.getAccessKeyId()) && !Util.isEmpty(prop.getSecretAccessKey())) {
 					accessKeyId = prop.getAccessKeyId();
 					secretAccessKey = prop.getSecretAccessKey();
-					// because it is unlikely that you have the same credntials for a different host, host is always
-					// part of the credntials and cannot be defined standalone
+					// host is part of the credentials when they are set here (existing behaviour)
 					if (!Util.isEmpty(prop.getHost())) host = prop.getHost();
 					if (!Util.isEmpty(prop.getBucket())) bucket = prop.getBucket();
-
 				}
+				else {
+					// LDEV-7042: a custom host/bucket still apply when credentials come from the default chain.
+					// getHost() returns s3.amazonaws.com when unset, which must not overwrite LUCEE_S3_HOST.
+					if (!S3Util.isUnsetOrDefaultHost(prop.getHost())) host = prop.getHost();
+					if (!Util.isEmpty(prop.getBucket())) bucket = prop.getBucket();
+				}
+
 				if (!Util.isEmpty(prop.getDefaultLocation())) defaultLocation = prop.getDefaultLocation();
 				if (prop.getACL() != null) defaultACL = prop.getACL();
 				if (prop.getPathStyleAccess() != null) pathStyleAccess = prop.getPathStyleAccess();
@@ -280,24 +285,9 @@ public final class S3ResourceProvider implements ResourceProvider {
 			}
 		}
 
-		if (errorWhenNoCred && (Util.isEmpty(accessKeyId, true) || Util.isEmpty(secretAccessKey, true)))
-			throw new RuntimeException(new S3Exception("Could not found accessKeyId / secretAccessKey."
-
-					+ " You can define the credentials as part of the path itself in various ways s3://{accessKeyId}:{secretAccessKey}:{defaultLocation}@{host}/,"
-					+ " s3://{accessKeyId}:{secretAccessKey}:{defaultLocation}@/, s3://{accessKeyId}:{secretAccessKey}:{defaultLocation}@{host}/)."
-
-					+ " In the Application.cfc as follows (this.s3.accessKeyId={accessKeyId};this.s3.awsSecretKey={secretAccessKey};this.s3.host={host};this.s3.defaultLocation={defaultLocation}; or"
-					+ " this.vfs.s3.accessKeyId={accessKeyId};this.s3.vfs.awsSecretKey={secretAccessKey};this.s3.vfs.host={host};this.s3.vfs.defaultLocation={defaultLocation};) ."
-
-					+ " As enviroment variable (LUCEE_S3_ACCESSKEYID={accessKeyId}; LUCEE_S3_SECRETACCESSKEY={secretAccessKey}; LUCEE_S3_HOST={host}; LUCEE_S3_LOCATION={defaultLocation})."
-
-					+ " As system properties (lucee.s3.accesskeyid={accessKeyId}; lucee.s3.secretaccesskey={secretAccessKey}; lucee.s3.host={host}; lucee.s3.location={defaultLocation})."
-
-					+ " It is also possible to use a mapping as part of the path like this (s3://myMapping@/) and then define that mapping in the Application.cfc like this "
-
-					+ "(this.vfs.s3.myMapping.accessKeyId={accessKeyId};this.vfs.s3.myMapping.awsSecretKey={secretAccessKey};)"
-
-			));
+		// LDEV-7042: empty credentials are allowed; the client uses the AWS default credentials provider chain
+		// (EC2 instance role, ECS task role, env vars, system properties, ~/.aws profile). errorWhenNoCred is
+		// retained for compatibility and is no longer used to reject a missing key.
 
 		properties.setAccessKeyId(accessKeyId);
 		properties.setSecretAccessKey(secretAccessKey);
