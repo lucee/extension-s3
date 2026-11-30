@@ -199,11 +199,16 @@ public final class S3ResourceProvider implements ResourceProvider {
 				if (!Util.isEmpty(prop.getAccessKeyId()) && !Util.isEmpty(prop.getSecretAccessKey())) {
 					accessKeyId = prop.getAccessKeyId();
 					secretAccessKey = prop.getSecretAccessKey();
+					// host is part of the credentials when they are set here (existing behaviour)
+					if (!Util.isEmpty(prop.getHost())) host = prop.getHost();
+					if (!Util.isEmpty(prop.getBucket())) bucket = prop.getBucket();
 				}
-				// host and bucket belong to the default / mapping settings, also when credentials come from
-				// the AWS default credentials provider chain (LDEV-7042)
-				if (!Util.isEmpty(prop.getHost())) host = prop.getHost();
-				if (!Util.isEmpty(prop.getBucket())) bucket = prop.getBucket();
+				else {
+					// LDEV-7042: a custom host/bucket still apply when credentials come from the default chain.
+					// getHost() returns s3.amazonaws.com when unset, which must not overwrite LUCEE_S3_HOST.
+					if (!S3Util.isUnsetOrDefaultHost(prop.getHost())) host = prop.getHost();
+					if (!Util.isEmpty(prop.getBucket())) bucket = prop.getBucket();
+				}
 
 				if (!Util.isEmpty(prop.getDefaultLocation())) defaultLocation = prop.getDefaultLocation();
 				if (prop.getACL() != null) defaultACL = prop.getACL();

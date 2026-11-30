@@ -297,7 +297,7 @@ public abstract class S3Function extends BIF {
 
 		// LDEV-7042: no explicit credentials — use the AWS default credentials provider chain
 		if (appProps != null) {
-			if (Util.isEmpty(appProps.getHost(), true) && !Util.isEmpty(host, true)) {
+			if (S3Util.isUnsetOrDefaultHost(appProps.getHost()) && !Util.isEmpty(host, true)) {
 				appProps.setHost(host);
 				appProps.setCustomHost(true);
 			}
