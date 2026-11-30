@@ -13,8 +13,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		describe( title="LDEV-7041: Require-Bundle", body=function() {
 
 			it( title="names joda-time and jaxb-api ahead of the aws sdk bundle", body=function() {
-				var header = bundleHeaders()[ "Require-Bundle" ];
-				var parts = listToArray( header, "," );
+				var header = bundleHeaders().get( "Require-Bundle" ); // Dictionary, not a Map
+				// blank out quoted version ranges first, they contain commas, e.g. bundle-version="[1.0,2.0)"
+				var parts = listToArray( reReplace( header, '"[^"]*"', '""', "all" ), "," );
 				var names = [];
 				loop array=parts item="local.p" {
 					arrayAppend( names, listFirst( trim( p ), ";" ) );
@@ -32,7 +33,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 	private function bundleHeaders() {
 		loop array=getPageContext().getConfig().getResourceProviders() item="local.provider" {
-			if ( provider.getScheme() == "s3" ) return provider.getClass().getClassLoader().getBundle().getHeaders();
+			if ( provider.getScheme() == "s3" ) return createObject( "java", "org.osgi.framework.FrameworkUtil" ).getBundle( provider.getClass() ).getHeaders();
 		}
 		throw "the resource provider for s3 is not available";
 	}
