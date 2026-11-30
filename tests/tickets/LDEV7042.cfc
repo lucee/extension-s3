@@ -14,16 +14,16 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		describe( title="LDEV-7042: default credentials provider chain", body=function() {
 
 			it( title="AmazonS3Client.get() with no credentials does not throw at client creation", body=function() {
-				var client = getClient( "", "http://127.0.0.1:1", 600000, { socketTimeout: 1000, connectionTimeout: 500 } );
-				expect( isNull( client ) ).toBeFalse();
-				expect( isNull( innerClient( client ) ) ).toBeFalse();
+				var s3Client = getClient( "", "http://127.0.0.1:1", 600000, { socketTimeout: 1000, connectionTimeout: 500 } );
+				expect( isNull( s3Client ) ).toBeFalse();
+				expect( isNull( innerClient( s3Client ) ) ).toBeFalse();
 			});
 
 			it( title="a request with no Lucee credentials fails with a credentials or connection error, not the old missing-key exception", body=function() {
-				var client = getClient( "", "http://127.0.0.1:1", 600000, { socketTimeout: 1000, connectionTimeout: 500 } );
+				var s3Client = getClient( "", "http://127.0.0.1:1", 600000, { socketTimeout: 1000, connectionTimeout: 500 } );
 				var msg = "";
 				try {
-					client.listBuckets();
+					s3Client.listBuckets();
 				}
 				catch ( any e ) {
 					msg = fullMessage( e );
@@ -35,9 +35,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			});
 
 			it( title="explicit credentials still create a client (unchanged path)", body=function() {
-				var client = getClient( "ldev7042-key", "http://127.0.0.1:1", 600000, { socketTimeout: 1000, connectionTimeout: 500 }, "ldev7042-secret" );
-				expect( isNull( client ) ).toBeFalse();
-				expect( isNull( innerClient( client ) ) ).toBeFalse();
+				var s3Client = getClient( "ldev7042-key", "http://127.0.0.1:1", 600000, { socketTimeout: 1000, connectionTimeout: 500 }, "ldev7042-secret" );
+				expect( isNull( s3Client ) ).toBeFalse();
+				expect( isNull( innerClient( s3Client ) ) ).toBeFalse();
 			});
 
 		});
