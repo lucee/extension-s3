@@ -32,10 +32,13 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 	}
 
 	private function bundleHeaders() {
-		loop array=getPageContext().getConfig().getResourceProviders() item="local.provider" {
-			if ( provider.getScheme() == "s3" ) return createObject( "java", "org.osgi.framework.FrameworkUtil" ).getBundle( provider.getClass() ).getHeaders();
+		// look the bundle up by symbolic name; FrameworkUtil.getBundle(provider.getClass()) can be null
+		// on some Lucee lines even when the provider is registered from this extension
+		var bundles = createObject( "java", "lucee.loader.engine.CFMLEngineFactory" ).getInstance().getBundleContext().getBundles();
+		loop array=bundles item="local.b" {
+			if ( b.getSymbolicName() == "org.lucee.s3.extension" ) return b.getHeaders();
 		}
-		throw "the resource provider for s3 is not available";
+		throw "the OSGi bundle org.lucee.s3.extension is not installed";
 	}
 
 }
