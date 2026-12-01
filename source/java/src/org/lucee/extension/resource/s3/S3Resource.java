@@ -535,7 +535,7 @@ public final class S3Resource extends ResourceSupport {
 	 * be handled in one request on the S3 side
 	 */
 	private static boolean sameContainer(S3 a, S3 b) {
-		return a.getAccessKeyId().equals(b.getAccessKeyId()) && a.getSecretAccessKey().equals(b.getSecretAccessKey())
+		return S3Util.sameCredentials(a.getAccessKeyId(), a.getSecretAccessKey(), b.getAccessKeyId(), b.getSecretAccessKey())
 				&& a.getBucketSuffix().toCacheKey().equals(b.getBucketSuffix().toCacheKey());
 	}
 
