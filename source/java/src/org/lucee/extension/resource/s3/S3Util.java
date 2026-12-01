@@ -40,6 +40,34 @@ public class S3Util {
 		return defaultValue;
 	}
 
+	/** Cache-key marker when no explicit access key/secret is set and the AWS default credentials provider chain is used (LDEV-7042). */
+	public static final String DEFAULT_CREDENTIALS_CACHE_KEY = "__AWS_DEFAULT_CHAIN__";
+
+	public static boolean hasExplicitCredentials(String accessKeyId, String secretAccessKey) {
+		return !Util.isEmpty(accessKeyId, true) && !Util.isEmpty(secretAccessKey, true);
+	}
+
+	public static String credentialsCacheKey(String accessKeyId, String secretAccessKey) {
+		if (!hasExplicitCredentials(accessKeyId, secretAccessKey)) return DEFAULT_CREDENTIALS_CACHE_KEY;
+		return accessKeyId + ":" + secretAccessKey;
+	}
+
+	public static boolean sameCredentials(String accessKeyId1, String secretAccessKey1, String accessKeyId2, String secretAccessKey2) {
+		return credentialEquals(accessKeyId1, accessKeyId2) && credentialEquals(secretAccessKey1, secretAccessKey2);
+	}
+
+	private static boolean credentialEquals(String a, String b) {
+		boolean aEmpty = Util.isEmpty(a, true);
+		boolean bEmpty = Util.isEmpty(b, true);
+		if (aEmpty || bEmpty) return aEmpty && bEmpty;
+		return a.equals(b);
+	}
+
+	/** true when host is empty or the AWS default, i.e. it was not set as a custom endpoint */
+	public static boolean isUnsetOrDefaultHost(String host) {
+		return Util.isEmpty(host, true) || S3.DEFAULT_HOST.equalsIgnoreCase(host);
+	}
+
 	public static String extractLocationFromHostIfNecessary(String location, String host) {
 		if (!Util.isEmpty(location, true)) return location.trim();
 		if (!Util.isEmpty(host, true) && host.startsWith("s3.")) {
@@ -68,7 +96,9 @@ public class S3Util {
 	}
 
 	public static String removeSecret(S3 s3, String msg) {
-		return CFMLEngineFactory.getInstance().getStringUtil().replace(msg, s3.getSecretAccessKey(), "...", false, true);
+		String secret = s3.getSecretAccessKey();
+		if (Util.isEmpty(secret, true) || msg == null) return msg;
+		return CFMLEngineFactory.getInstance().getStringUtil().replace(msg, secret, "...", false, true);
 	}
 
 	public static String removeSecret(Resource res, String msg) {

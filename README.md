@@ -17,6 +17,8 @@ The supported syntax for a S3 resource url is as follows
 
 The default host is AWS S3 and that can be ommitted if you are using AWS s3
 
+If no access key and secret are set (in the URL, Application.cfc, or `LUCEE_S3_*` environment variables), the extension uses the AWS SDK default credentials provider chain (for example an EC2 instance role).
+
 The s3 v2 extension reads defaults from the following Environment Variables / System Properties
 
 ```
@@ -45,6 +47,20 @@ this.vfs.s3.pool = {
     warnUtilization: 0.8              // log WARN at 80% utilization; 0 to disable
 };
 ```
+
+### AWS default credentials (EC2 instance role, ECS, profiles)
+
+If no access key and secret are set (in the URL, Application.cfc, or `LUCEE_S3_*` environment variables), the extension uses the AWS SDK default credentials provider chain. That picks up credentials from, in order:
+
+- `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (and optional `AWS_SESSION_TOKEN`)
+- Java system properties `aws.accessKeyId` / `aws.secretKey`
+- The `~/.aws/credentials` profile
+- An ECS task role
+- An EC2 instance role (instance profile)
+
+Temporary credentials from a role are refreshed by the SDK. You can still set `host`, `defaultLocation`, `ssl`, `pathStyleAccess`, pool settings and bucket suffix / prefix as usual, without setting a key.
+
+This applies to `s3://` paths and to the `s3*()` functions. On a host that is not on AWS (for example a local MinIO server) you still need to set credentials; otherwise the first request fails with a message that no credentials were found in the chain.
 
 For further implementation details
 
