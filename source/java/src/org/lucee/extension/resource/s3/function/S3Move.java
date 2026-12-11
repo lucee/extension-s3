@@ -62,8 +62,13 @@ public class S3Move extends S3Function {
 		ObjectOptions opts = null;
 		int len = args.length;
 		if (len > 10) {
-			if (len > 13) throw engine.getExceptionUtil().createFunctionException(pc, "S3Move", 3, 13, len);
+			if (len > 14) throw engine.getExceptionUtil().createFunctionException(pc, "S3Move", 3, 14, len);
 			opts = toObjectOptions(pc, "S3Move", 11, args[10], len > 11 ? args[11] : null, len > 12 ? args[12] : null);
+			// LDEV-7144: version of the source object
+			if (len > 13 && !isEmpty(args[13])) {
+				if (opts == null) opts = new ObjectOptions();
+				opts.setSourceVersionId(cast.toString(args[13]));
+			}
 			// ignore the arguments not defined at the end, so the number of arguments matches what the user defined
 			len = 10;
 			while (len > 3 && args[len - 1] == null)
@@ -84,6 +89,6 @@ public class S3Move extends S3Function {
 		if (len == 4) return call(pc, cast.toString(args[0]), cast.toString(args[1]), cast.toString(args[2]), cast.toString(args[3]), null, null, null, null, null, 0, opts);
 		if (len == 3) return call(pc, cast.toString(args[0]), cast.toString(args[1]), cast.toString(args[2]), null, null, null, null, null, null, 0, opts);
 
-		throw engine.getExceptionUtil().createFunctionException(pc, "S3Move", 3, 13, args.length);
+		throw engine.getExceptionUtil().createFunctionException(pc, "S3Move", 3, 14, args.length);
 	}
 }

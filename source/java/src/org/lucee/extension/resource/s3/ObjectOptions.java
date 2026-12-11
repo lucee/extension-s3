@@ -28,6 +28,8 @@ public final class ObjectOptions {
 	private String contentLanguage;
 	private Date expires;
 	private String storageClass;
+	/** version of the source object of a copy, null for the latest */
+	private String sourceVersionId;
 
 	/**
 	 * @param metadata user metadata, null if not defined. An empty map is a valid definition (it removes
@@ -90,6 +92,18 @@ public final class ObjectOptions {
 	}
 
 	/**
+	 * @param sourceVersionId version of the source object of a copy (only used by a copy), null for the
+	 *            latest version
+	 */
+	public void setSourceVersionId(String sourceVersionId) {
+		this.sourceVersionId = sourceVersionId == null || sourceVersionId.trim().isEmpty() ? null : sourceVersionId.trim();
+	}
+
+	public String getSourceVersionId() {
+		return sourceVersionId;
+	}
+
+	/**
 	 * @return true if the object metadata (and not only the storage class) is defined
 	 */
 	public boolean hasMetaData() {
@@ -107,6 +121,7 @@ public final class ObjectOptions {
 		c.contentLanguage = contentLanguage;
 		c.expires = expires;
 		c.storageClass = storageClass;
+		c.sourceVersionId = sourceVersionId;
 		return c;
 	}
 
@@ -149,6 +164,7 @@ public final class ObjectOptions {
 
 	public void applyTo(CopyObjectRequest cor) {
 		if (storageClass != null) cor.setStorageClass(storageClass);
+		if (sourceVersionId != null) cor.setSourceVersionId(sourceVersionId);
 	}
 
 	/**
