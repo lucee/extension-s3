@@ -139,10 +139,10 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 	}
 
 	private string function presign( required string obj, struct headers = {}, any acl = "" ) {
-		var args = { bucketNameOrPath: ctx.bucket, objectName: arguments.obj, httpMethod: "PUT", expire: dateAdd( "n", 10, now() ) };
-		if ( structCount( arguments.headers ) ) args.headers = arguments.headers;
-		if ( !isSimpleValue( arguments.acl ) || len( arguments.acl ) ) args.acl = arguments.acl;
-		return S3GeneratePresignedURL( argumentCollection=args );
+		// the arguments are passed by name (the required arguments of a function are checked at compile time, an
+		// argumentCollection does not pass that check), an empty struct / string means not set
+		return S3GeneratePresignedURL( bucketNameOrPath=ctx.bucket, objectName=arguments.obj, httpMethod="PUT",
+			expire=dateAdd( "n", 10, now() ), headers=arguments.headers, acl=arguments.acl );
 	}
 
 	private string function signedHeaders( required string url ) {
