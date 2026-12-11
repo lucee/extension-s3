@@ -59,8 +59,10 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			it( title="list uploads and parts (paged), abort", body=function() {
 				var obj = CustomS3::key( ctx, "aborted.bin" );
 				var ids = [];
+				var pending = CustomS3::key( ctx, "pending.bin" );
 				for ( var i = 1; i <= 3; i++ ) {
-					arrayAppend( ids, s3CreateMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=CustomS3::key( ctx, "pending/" & i & ".bin" ) ) );
+					// several uploads of the same key (some servers only list the uploads of an exact key, not of any prefix)
+					arrayAppend( ids, s3CreateMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=pending ) );
 				}
 				var uploadId = s3CreateMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=obj );
 				for ( var nr = 1; nr <= 3; nr++ ) putPart( obj, uploadId, nr, "part " & nr );
@@ -68,13 +70,14 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				System::setProperty( "lucee.s3.listUploadsPageSize", "2" );
 				System::setProperty( "lucee.s3.listPartsPageSize", "2" );
 				try {
-					var uploads = s3ListMultipartUploads( bucketNameOrPath=ctx.bucket, prefix=CustomS3::key( ctx, "pending/" ) );
+					var uploads = s3ListMultipartUploads( bucketNameOrPath=ctx.bucket, prefix=pending );
 					expect( uploads.recordCount ).toBe( 3 );
+					expect( arrayToList( arrayRemoveDuplicates( queryColumnData( uploads, "objectName" ) ) ) ).toBe( pending );
 					expect( uploads.columnList ).toInclude( "UPLOADID" );
 					for ( var id in ids ) expect( queryColumnData( uploads, "uploadId" ) ).toInclude( id );
 					expect( isDate( uploads.initiated[ 1 ] ) ).toBeTrue();
 
-					expect( s3ListMultipartUploads( bucketNameOrPath=ctx.bucket, prefix=CustomS3::key( ctx, "pending/" ), maxResults=1 ).recordCount ).toBe( 1 );
+					expect( s3ListMultipartUploads( bucketNameOrPath=ctx.bucket, prefix=pending, maxResults=1 ).recordCount ).toBe( 1 );
 
 					var parts = s3ListParts( bucketNameOrPath=ctx.bucket, objectName=obj, uploadId=uploadId );
 					expect( parts.recordCount ).toBe( 3 );
@@ -90,9 +93,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 				s3AbortMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=obj, uploadId=uploadId );
 				for ( var i = 1; i <= 3; i++ ) {
-					s3AbortMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=CustomS3::key( ctx, "pending/" & i & ".bin" ), uploadId=ids[ i ] );
+					s3AbortMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=pending, uploadId=ids[ i ] );
 				}
-				expect( s3ListMultipartUploads( bucketNameOrPath=ctx.bucket, prefix=CustomS3::key( ctx, "pending/" ) ).recordCount ).toBe( 0 );
+				expect( s3ListMultipartUploads( bucketNameOrPath=ctx.bucket, prefix=pending ).recordCount ).toBe( 0 );
 				expect( s3Exists( bucketName=ctx.bucket, objectName=obj ) ).toBeFalse();
 
 				// a second abort
