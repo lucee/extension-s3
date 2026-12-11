@@ -60,7 +60,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			});
 
 			it( title="keys and values that need JSON escaping round-trip", body=function() {
-				var key = 'a "quoted" \ back' & chr( 9 ) & "tab/zürich.txt";
+				var key = 'a "quoted" \ back' & chr( 9 ) & "tab/file.txt"; // ASCII only: the arguments travel through the url of an internal request
 				var res = call( {}, { bucket: "ldev7142", objectName: key, conditions: { metadata: { note: 'say "hi"' } } } );
 				var c = decode( res.fields.policy ).conditions;
 				expect( c[ 2 ].key ).toBe( key );
