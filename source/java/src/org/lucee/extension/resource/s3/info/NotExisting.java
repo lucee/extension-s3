@@ -8,13 +8,13 @@ public class NotExisting extends S3InfoSupport {
 
 	private String bucketName;
 	private String objectName;
-	private long validUntil;
+	private long cachedAt;
 
-	public NotExisting(String bucketName, String objectName, long validUntil, Log log) {
+	public NotExisting(String bucketName, String objectName, long cachedAt, Log log) {
 		super(null, log);
 		this.bucketName = bucketName;
 		this.objectName = objectName;
-		this.validUntil = validUntil;
+		this.cachedAt = cachedAt;
 	}
 
 	@Override
@@ -63,8 +63,8 @@ public class NotExisting extends S3InfoSupport {
 	}
 
 	@Override
-	public long validUntil() {
-		return validUntil;
+	public long cachedAt() {
+		return cachedAt;
 	}
 
 	@Override

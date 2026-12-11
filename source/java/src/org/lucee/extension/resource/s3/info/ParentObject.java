@@ -14,20 +14,20 @@ public class ParentObject extends S3InfoSupport {
 	// private S3Info kid;
 	private String bucketName;
 	private String objectName;
-	private long validUntil;
+	private long cachedAt;
 
 	public ParentObject(S3 s3, String objectName, S3Info info, Log log) {
 		super(s3, log);
 		this.bucketName = info.getBucketName();
 		this.objectName = objectName;
-		this.validUntil = info.validUntil();
+		this.cachedAt = info.cachedAt();
 	}
 
-	public ParentObject(S3 s3, String bucketName, String objectName, long validUntil, Log log) {
+	public ParentObject(S3 s3, String bucketName, String objectName, long cachedAt, Log log) {
 		super(s3, log);
 		this.bucketName = bucketName;
 		this.objectName = objectName;
-		this.validUntil = validUntil;
+		this.cachedAt = cachedAt;
 	}
 
 	@Override
@@ -76,8 +76,8 @@ public class ParentObject extends S3InfoSupport {
 	}
 
 	@Override
-	public long validUntil() {
-		return validUntil;
+	public long cachedAt() {
+		return cachedAt;
 	}
 
 	@Override

@@ -19,7 +19,12 @@ public class S3ListBucket extends S3Function {
 	private static final long serialVersionUID = 3486553628255584848L;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 11;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
 		if (args.length < 1 || args.length > 11) throw eng.getExceptionUtil().createFunctionException(pc, "S3ListBucket", 1, 11, args.length);
@@ -44,7 +49,7 @@ public class S3ListBucket extends S3Function {
 		// validate
 
 		try {
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 
 			// no listener
 			if (listener == null) {

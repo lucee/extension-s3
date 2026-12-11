@@ -39,6 +39,7 @@ import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
 import lucee.loader.util.Util;
 import lucee.runtime.PageContext;
+import lucee.runtime.config.Config;
 import lucee.runtime.exp.PageException;
 import lucee.runtime.ext.function.BIF;
 import lucee.runtime.listener.ApplicationContext;
@@ -376,9 +377,109 @@ public abstract class S3Function extends BIF {
 		}
 	}
 
-	protected static long toTimeout(double timeout) {
-		if (timeout > 0D) return CFMLEngineFactory.getInstance().getCastUtil().toLongValue(timeout);
+	// cache lifetime of the current call (arguments cacheTimeout / cache), null if not set
+	private static final ThreadLocal<Long> CACHE_TIMEOUT = new ThreadLocal<Long>();
+	// lucee.s3.cache (ms), the default cache lifetime when neither the arguments nor the application define one
+	private static final long ENV_CACHE_TIMEOUT = toPositiveLong(S3Util.getSystemPropOrEnvVar("lucee.s3.cache", null));
+
+	/**
+	 * number of arguments of the function without the arguments every function has at the end
+	 * (cacheTimeout, cache, requestTimeout), -1 if the function does not have them
+	 */
+	protected int argumentCount() {
+		return -1;
+	}
+
+	/**
+	 * the implementation of a function with the common arguments (cacheTimeout, cache, requestTimeout),
+	 * gets the arguments without them
+	 */
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
+		throw CFMLEngineFactory.getInstance().getExceptionUtil().createApplicationException("function " + getClass().getSimpleName() + " is not implemented");
+	}
+
+	/**
+	 * Handles the arguments every function has after its own arguments: cacheTimeout (ms, lifetime of
+	 * the cache for this call, 0 = no cache), cache (false = no cache) and requestTimeout (ms, maximum
+	 * time of one request to S3 including retries). They are valid for the current call only.
+	 */
+	@Override
+	public Object invoke(PageContext pc, Object[] args) throws PageException {
+		int count = argumentCount();
+		if (count < 0 || args.length <= count) return doInvoke(pc, args);
+
+		CFMLEngine eng = CFMLEngineFactory.getInstance();
+		if (args.length > count + 3) throw eng.getExceptionUtil().createFunctionException(pc, getClass().getSimpleName(), 0, count + 3, args.length);
+		Cast cast = eng.getCastUtil();
+		Long cacheTimeout = null;
+		if (args.length > count && !isEmpty(args[count])) {
+			double d = cast.toDoubleValue(args[count]);
+			cacheTimeout = d > 0 ? (long) d : 0L;
+		}
+		if (cacheTimeout == null && args.length > count + 1 && !isEmpty(args[count + 1]) && !cast.toBooleanValue(args[count + 1])) cacheTimeout = 0L;
+		long requestTimeout = 0;
+		if (args.length > count + 2 && !isEmpty(args[count + 2])) {
+			double d = cast.toDoubleValue(args[count + 2]);
+			if (d > 0) requestTimeout = (long) Math.min(d, Integer.MAX_VALUE);
+		}
+
+		Object[] own = new Object[count];
+		System.arraycopy(args, 0, own, 0, count);
+		Long prevCache = CACHE_TIMEOUT.get();
+		Long prevRequest = S3Util.getRequestTimeout();
+		try {
+			if (cacheTimeout != null) CACHE_TIMEOUT.set(cacheTimeout);
+			if (requestTimeout > 0) S3Util.setRequestTimeout(requestTimeout);
+			return doInvoke(pc, own);
+		}
+		catch (PageException pe) {
+			if (requestTimeout > 0 && S3Util.isRequestTimeout(pe)) {
+				throw eng.getCastUtil().toPageException(new S3Exception("S3 request timed out after [" + requestTimeout + "] ms", pe));
+			}
+			throw pe;
+		}
+		finally {
+			// pooled request threads must not keep the values for the next request
+			if (prevCache == null) CACHE_TIMEOUT.remove();
+			else CACHE_TIMEOUT.set(prevCache);
+			S3Util.setRequestTimeout(prevRequest);
+		}
+	}
+
+	/**
+	 * the S3 instance for a call, with the cache lifetime of that call
+	 */
+	protected static S3 getS3(S3Properties props, double timeout, Config config) {
+		return S3.getInstance(props, toTimeout(timeout, props), config);
+	}
+
+	/**
+	 * The cache lifetime of a call, in this order: the arguments cacheTimeout / cache, the argument
+	 * timeout, the application setting (this.s3.cache), the system property / environment variable
+	 * lucee.s3.cache, 10000 ms. 0 means: do not read from the cache.
+	 */
+	protected static long toTimeout(double timeout, S3Properties props) {
+		Long override = CACHE_TIMEOUT.get();
+		if (override != null) return override.longValue();
+		if (timeout > 0D) return (long) timeout;
+		if (props != null && props.getCache() > 0) return props.getCache();
+		if (ENV_CACHE_TIMEOUT > 0) return ENV_CACHE_TIMEOUT;
 		return DEFAULT_TIMEOUT;
+	}
+
+	protected static long toTimeout(double timeout) {
+		return toTimeout(timeout, null);
+	}
+
+	private static long toPositiveLong(String str) {
+		if (Util.isEmpty(str, true)) return 0;
+		try {
+			long l = (long) Double.parseDouble(str.trim());
+			return l > 0 ? l : 0;
+		}
+		catch (NumberFormatException e) {
+			return 0;
+		}
 	}
 
 	protected static Charset toCharset(PageContext pc, String charset) throws PageException {

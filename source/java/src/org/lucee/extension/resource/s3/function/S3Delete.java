@@ -38,7 +38,7 @@ public class S3Delete extends S3Function {
 			host = null;
 		}
 		try {
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			if (Util.isEmpty(objectName, true)) s3.delete(bucketName, force, ignoreMissing);
 			else s3.delete(bucketName, objectName, force, ignoreMissing);
 			return null;
@@ -64,7 +64,7 @@ public class S3Delete extends S3Function {
 		List<KeyVersion> keys = toKeyVersions(eng, objectNames);
 		S3DeleteResult result;
 		try {
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			result = s3.deleteObjects(bucketName, keys);
 		}
 		catch (Exception e) {
@@ -146,7 +146,12 @@ public class S3Delete extends S3Function {
 	}
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 9;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Cast cast = engine.getCastUtil();
 		// an array of objects: delete all of them in one call

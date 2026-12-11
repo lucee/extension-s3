@@ -11,7 +11,12 @@ public class S3DeleteBucket extends S3Function {
 	private static final long serialVersionUID = 7282589538156249399L;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 6;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Cast cast = engine.getCastUtil();
 		if (args.length == 6) return S3Delete.call(pc, cast.toString(args[0]), null, cast.toBooleanValue(args[1]), cast.toString(args[2]), cast.toString(args[3]),

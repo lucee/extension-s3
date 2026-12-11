@@ -96,8 +96,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -174,8 +191,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>object</type>
@@ -266,8 +300,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -347,8 +398,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>acl</name>
@@ -357,7 +407,25 @@
 			<default>true</default>
 			<description>If true (default) the result contains the ACL (acl), the owner (owner, ownerName, ownerId) and the region of the bucket; this needs the permissions s3:ListBucket, s3:GetBucketLocation, s3:GetObject and s3:GetObjectAcl. If false only one HEAD request is sent (no listing, no ACL lookup, no GetBucketLocation when a region is configured), so the call only needs s3:GetObject; the keys acl, owner, ownerName, ownerId, ownerNd and region are then not in the result, and a "directory" (a key prefix without an object) is reported as not found. In both modes the result has the flat keys of the response headers, metadata (user metadata), headers (all response headers with their original names, including x-amz-expiration, x-amz-restore and the server side encryption headers) and, when S3 sent them, expirationTime, expirationTimeRuleId, ongoingRestore, restoreExpirationTime and bucketKeyEnabled.</description>
 	    </argument>
-		<return>
+<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
+	    </argument>
+				<return>
 			<type>struct</type>
 		</return>
 	</function>
@@ -446,8 +514,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>merge</name>
@@ -455,6 +522,24 @@
 			<required>No</required>
 			<default>false</default>
 			<description>If false (the default), the user metadata of the object is replaced by the given metadata. If true, the existing user metadata is kept, the given entries are added to it and replace an existing entry with the same name. The system metadata (Content-Type, Cache-Control, ...) and the ACL of the object are kept in both cases.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -514,8 +599,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>boolean</type>
@@ -582,8 +684,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>range</name>
@@ -596,6 +697,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Read this version of the object, see s3GetVersionInfo() for the version ids of an object in a bucket with versioning. By default the latest version is read.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>string</type>
@@ -654,8 +773,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>range</name>
@@ -668,6 +786,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Read this version of the object, see s3GetVersionInfo() for the version ids of an object in a bucket with versioning. By default the latest version is read.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>binary</type>
@@ -747,8 +883,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>mimeType</name>
@@ -774,6 +909,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Storage class of the object, for example STANDARD, STANDARD_IA, ONEZONE_IA, INTELLIGENT_TIERING, GLACIER or DEEP_ARCHIVE. Which storage classes are available depends on the provider. If not defined the default of the bucket/provider is used.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -841,8 +994,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -935,8 +1105,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>metadata</name>
@@ -956,6 +1125,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Storage class of the object, for example STANDARD, STANDARD_IA, ONEZONE_IA, INTELLIGENT_TIERING, GLACIER or DEEP_ARCHIVE. Which storage classes are available depends on the provider. If not defined the default of the bucket/provider is used.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -1016,8 +1203,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>query</type>
@@ -1084,8 +1288,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>ignoreMissing</name>
@@ -1100,6 +1303,24 @@
 			<required>No</required>
 			<default>false</default>
 			<description>Only used if objectName is an array. If true an exception is thrown (after all objects were processed) when at least one object could not be deleted. By default the errors are returned in the result.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>any</type>
@@ -1188,8 +1409,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>range</name>
@@ -1202,6 +1422,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Read this version of the object, see s3GetVersionInfo() for the version ids of an object in a bucket with versioning. By default the latest version is read.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>any</type>
@@ -1285,8 +1523,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>delimiter</name>
@@ -1312,6 +1549,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Only list objects whose key starts with this prefix, for example "images/originals/". The filtering is done by S3, so a large bucket is not listed completely. If not set or empty, all objects in the bucket are listed.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>query</type>
@@ -1358,8 +1613,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>query</type>
@@ -1419,8 +1691,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -1511,8 +1800,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>metadata</name>
@@ -1539,6 +1827,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Version of the source object that is copied (needs a bucket with versioning, and the permission s3:GetObjectVersion). If not defined the latest version is used.</description>
+		</argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -1629,8 +1935,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>metadata</name>
@@ -1657,6 +1962,24 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Version of the source object that is moved (needs a bucket with versioning, and the permission s3:GetObjectVersion). If not defined the latest version is used. The source object is deleted afterwards as without this argument (on a versioned bucket a delete marker is added, the version itself stays).</description>
+		</argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>void</type>
@@ -1793,8 +2116,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
 			<name>cacheControl</name>
@@ -1839,6 +2161,24 @@
 			<required>No</required>
 			<default>0</default>
 			<description>Number of the part (1 - 10000) to upload with the URL, only together with uploadId. 0 (default) means not set.</description>
+		</argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>string</type>
@@ -2256,8 +2596,25 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
-			<default>10000</default>
-			<description>timeout for this execution</description>
+			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
+	    </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
 	    </argument>
 		<return>
 			<type>string</type>
@@ -2319,9 +2676,26 @@
         <name>timeout</name>
         <type>number</type>
         <required>No</required>
-        <default>10000</default>
-        <description>Timeout for this execution (in milliseconds).</description>
+        <description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set, the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
     </argument>
+		<argument>
+			<name>cacheTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Lifetime in milliseconds of the cache for this call, 0 = do not read from the cache (the answer comes from S3). Takes precedence over cache and timeout. The cache is shared by all calls with the same credentials and host, a write or delete clears the entries of the key for all of them; it lives in this JVM only, changes made by other servers are seen once the entry is older than the lifetime of the reader.</description>
+	    </argument>
+		<argument>
+			<name>cache</name>
+			<type>boolean</type>
+			<required>No</required>
+			<description>false is the same as cacheTimeout=0 (do not read from the cache), true changes nothing.</description>
+	    </argument>
+		<argument>
+			<name>requestTimeout</name>
+			<type>number</type>
+			<required>No</required>
+			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. If not set or 0, there is no limit per call.</description>
+	    </argument>
     <return>
         <type>query</type>
     </return>

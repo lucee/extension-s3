@@ -44,14 +44,14 @@ import lucee.runtime.util.Cast;
 public final class StorageObjectWrapper extends S3InfoSupport {
 
 	private final S3ObjectSummary so;
-	private long validUntil;
+	private long cachedAt;
 	private Boolean isDirectory;
 	private String contentType;
 
-	public StorageObjectWrapper(S3 s3, S3ObjectSummary so, long validUntil, Log log) {
+	public StorageObjectWrapper(S3 s3, S3ObjectSummary so, long cachedAt, Log log) {
 		super(s3, log);
 		this.so = so;
-		this.validUntil = validUntil;
+		this.cachedAt = cachedAt;
 	}
 
 	/**
@@ -166,8 +166,8 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	}
 
 	@Override
-	public long validUntil() {
-		return validUntil;
+	public long cachedAt() {
+		return cachedAt;
 	}
 
 	public S3ObjectSummary getStorageObject() {

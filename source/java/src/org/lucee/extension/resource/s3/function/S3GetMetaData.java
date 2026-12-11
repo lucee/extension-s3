@@ -33,7 +33,12 @@ public class S3GetMetaData extends S3Function {
 	private static final long serialVersionUID = -8327655852209393793L;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 7;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
 		if (args.length > 7 || args.length < 1) throw eng.getExceptionUtil().createFunctionException(pc, "S3GetMetaData", 1, 7, args.length);
@@ -62,7 +67,7 @@ public class S3GetMetaData extends S3Function {
 		S3Properties props = pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host);
 		try {
 			// create S3 Instance
-			S3 s3 = S3.getInstance(props, toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(props, timeout, pc.getConfig());
 			if (!acl) return s3.getMetaDataLean(pae.bucketName, pae.objectName);
 			return s3.getMetaData(pae.bucketName, pae.objectName);
 		}

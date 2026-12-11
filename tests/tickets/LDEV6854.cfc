@@ -6,7 +6,7 @@
  *   application settings end up in the HTTP client configuration (no S3 server needed)
  * - socketTimeout/connectionTimeout make a request fail in time when the endpoint accepts the connection but never
  *   answers (a local socket, no network needed)
- * - the "timeout" argument of the functions (lifetime of the client in ms) does not change the result
+ * - the "timeout" argument of the functions (lifetime of the cache in ms, see LDEV-7146) does not change the result
  *   (needs the self hosted S3 server of the tests, MinIO in the CI)
  */
 component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {

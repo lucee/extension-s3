@@ -45,7 +45,7 @@ public interface S3Info {
 
 	public boolean isBucket();
 
-	public long validUntil();
+	public long cachedAt();
 
 	public Owner getOwner();
 

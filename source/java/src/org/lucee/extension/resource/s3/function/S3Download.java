@@ -39,7 +39,12 @@ public class S3Download extends S3Function {
 	public static final short MODE_STRING = 4;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 10;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
 		if (args.length > 10 || args.length < 2) throw eng.getExceptionUtil().createFunctionException(pc, "S3Download", 2, 10, args.length);
@@ -95,7 +100,7 @@ public class S3Download extends S3Function {
 		// create S3 Instance
 		S3Object obj = null;
 		try {
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			obj = s3.getData(bucketName, objectName, range, versionId);
 			Cast caster = eng.getCastUtil();
 			// stream to UDF

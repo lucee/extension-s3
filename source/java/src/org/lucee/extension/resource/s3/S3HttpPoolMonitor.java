@@ -6,6 +6,7 @@ import org.apache.http.conn.ConnectionPoolTimeoutException;
 
 import com.amazonaws.Request;
 import com.amazonaws.Response;
+import com.amazonaws.AmazonWebServiceRequest;
 import com.amazonaws.handlers.RequestHandler2;
 
 import lucee.commons.io.log.Log;
@@ -29,6 +30,21 @@ final class S3HttpPoolMonitor extends RequestHandler2 {
 		this.warnUtilization = pool.getWarnUtilization() == null ? S3HttpPoolSettings.DEFAULT_WARN_UTILIZATION : pool.getWarnUtilization().doubleValue();
 		this.log = log;
 		this.clientLabel = clientLabel;
+	}
+
+	/**
+	 * applies the request timeout of the current call (argument requestTimeout of the functions) to
+	 * every request: the limit of one HTTP attempt and of the whole request including the retries
+	 */
+	@Override
+	public AmazonWebServiceRequest beforeExecution(AmazonWebServiceRequest request) {
+		Long timeout = S3Util.getRequestTimeout();
+		if (timeout != null && request != null) {
+			int ms = (int) Math.min(timeout.longValue(), Integer.MAX_VALUE);
+			request.setSdkRequestTimeout(ms);
+			request.setSdkClientExecutionTimeout(ms);
+		}
+		return request;
 	}
 
 	@Override

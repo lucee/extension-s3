@@ -63,8 +63,8 @@ public class ParentAndStorageObject extends S3InfoSupport {
 	}
 
 	@Override
-	public long validUntil() {
-		return sow.validUntil();
+	public long cachedAt() {
+		return sow.cachedAt();
 	}
 
 	@Override

@@ -33,7 +33,12 @@ public class S3SetMetaData extends S3Function {
 	private static final long serialVersionUID = 6627533385114703836L;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 8;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
 		if (args.length > 8 || args.length < 3) throw eng.getExceptionUtil().createFunctionException(pc, "S3SetMetaData", 3, 8, args.length);
@@ -55,7 +60,7 @@ public class S3SetMetaData extends S3Function {
 
 		try {
 			// create S3 Instance
-			S3 s3 = S3.getInstance(pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			s3.setMetaData(pae.bucketName, pae.objectName, metadata, merge);
 			return null;
 		}
