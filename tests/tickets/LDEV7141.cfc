@@ -20,21 +20,21 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			});
 
 			it( title="the headers are listed in X-Amz-SignedHeaders (lower case, with host)", body=function() {
-				var url = presign( CustomS3::key( ctx, "a.txt" ), { "Content-Type": "text/plain", "X-Amz-Meta-Owner": "42", "x-amz-storage-class": "STANDARD" }, "private" );
-				var signed = signedHeaders( url );
+				var signedUrl = presign( CustomS3::key( ctx, "a.txt" ), { "Content-Type": "text/plain", "X-Amz-Meta-Owner": "42", "x-amz-storage-class": "STANDARD" }, "private" );
+				var signed = signedHeaders( signedUrl );
 				for ( var h in [ "content-type", "host", "x-amz-acl", "x-amz-meta-owner", "x-amz-storage-class" ] ) {
 					expect( listFind( signed, h, ";" ) ).toBeGT( 0, h & " not in " & signed );
 				}
 				// signed headers are not added as query parameters
-				expect( url ).notToInclude( "x-amz-meta-owner=" );
-				expect( url ).notToInclude( "x-amz-acl=" );
+				expect( signedUrl ).notToInclude( "x-amz-meta-owner=" );
+				expect( signedUrl ).notToInclude( "x-amz-acl=" );
 			});
 
 			it( title="a PUT with the signed headers stores content type and metadata", body=function() {
 				var obj = CustomS3::key( ctx, "signed.txt" );
 				var headers = { "Content-Type": "text/x-ldev7141", "x-amz-meta-owner": "42" };
-				var url = presign( obj, headers );
-				var rsp = put( url, "hello", headers );
+				var signedUrl = presign( obj, headers );
+				var rsp = put( signedUrl, "hello", headers );
 				expect( rsp.status_code ).toBe( 200, rsp.fileContent );
 
 				var md = s3GetMetaData( bucketNameOrPath=ctx.bucket, objectName=obj );
@@ -45,23 +45,23 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 			it( title="a PUT with a changed or missing signed header is rejected", body=function() {
 				var obj = CustomS3::key( ctx, "rejected.txt" );
-				var url = presign( obj, { "x-amz-meta-owner": "42" } );
-				expect( put( url, "hello", { "x-amz-meta-owner": "43" } ).status_code ).toBe( 403 );
-				expect( put( url, "hello", {} ).status_code ).toBe( 403 );
+				var signedUrl = presign( obj, { "x-amz-meta-owner": "42" } );
+				expect( put( signedUrl, "hello", { "x-amz-meta-owner": "43" } ).status_code ).toBe( 403 );
+				expect( put( signedUrl, "hello", {} ).status_code ).toBe( 403 );
 				expect( s3Exists( bucketName=ctx.bucket, objectName=obj ) ).toBeFalse();
 			});
 
 			it( title="responseHeaders keep the legacy x-amz-meta- query parameters", body=function() {
-				var url = S3GeneratePresignedURL( bucketNameOrPath=ctx.bucket, objectName=CustomS3::key( ctx, "legacy.txt" ), httpMethod="PUT",
+				var signedUrl = S3GeneratePresignedURL( bucketNameOrPath=ctx.bucket, objectName=CustomS3::key( ctx, "legacy.txt" ), httpMethod="PUT",
 					responseHeaders={ "foo": "bar" }, headers={ "x-amz-meta-real": "1" } );
-				expect( url ).toMatch( "[?&]x-amz-meta-foo=bar" );
-				expect( listFind( signedHeaders( url ), "x-amz-meta-real", ";" ) ).toBeGT( 0 );
+				expect( signedUrl ).toMatch( "[?&]x-amz-meta-foo=bar" );
+				expect( listFind( signedHeaders( signedUrl ), "x-amz-meta-real", ";" ) ).toBeGT( 0 );
 			});
 
 			it( title="type and a Content-Type header with the same value are fine, different values throw", body=function() {
 				var obj = CustomS3::key( ctx, "type.txt" );
-				var url = S3GeneratePresignedURL( bucketNameOrPath=ctx.bucket, objectName=obj, httpMethod="PUT", type="text/plain", headers={ "content-type": "text/plain" } );
-				expect( listFind( signedHeaders( url ), "content-type", ";" ) ).toBeGT( 0 );
+				var signedUrl = S3GeneratePresignedURL( bucketNameOrPath=ctx.bucket, objectName=obj, httpMethod="PUT", type="text/plain", headers={ "content-type": "text/plain" } );
+				expect( listFind( signedHeaders( signedUrl ), "content-type", ";" ) ).toBeGT( 0 );
 				expectError( function() {
 					S3GeneratePresignedURL( bucketNameOrPath=ctx.bucket, objectName=obj, httpMethod="PUT", type="text/plain", headers={ "Content-Type": "text/html" } );
 				}, "different values" );
@@ -112,8 +112,8 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 					"logdeliverywrite": "log-delivery-write", "Public-Read": "public-read", "authenticated read": "authenticated-read"
 				};
 				for ( var v in values ) {
-					var url = presign( obj, {}, v );
-					expect( listFind( signedHeaders( url ), "x-amz-acl", ";" ) ).toBeGT( 0, v );
+					var signedUrl = presign( obj, {}, v );
+					expect( listFind( signedHeaders( signedUrl ), "x-amz-acl", ";" ) ).toBeGT( 0, v );
 				}
 			});
 
@@ -145,14 +145,14 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			expire=dateAdd( "n", 10, now() ), headers=arguments.headers, acl=arguments.acl );
 	}
 
-	private string function signedHeaders( required string url ) {
-		var m = reMatchNoCase( "[?&]X-Amz-SignedHeaders=([^&]+)", arguments.url );
-		expect( arrayLen( m ) ).toBe( 1, arguments.url );
+	private string function signedHeaders( required string signedUrl ) {
+		var m = reMatchNoCase( "[?&]X-Amz-SignedHeaders=([^&]+)", arguments.signedUrl );
+		expect( arrayLen( m ) ).toBe( 1, arguments.signedUrl );
 		return urlDecode( listLast( m[ 1 ], "=" ) );
 	}
 
-	private struct function put( required string url, required string body, required struct headers ) {
-		http method="PUT" url=arguments.url result="local.rsp" timeout=30 {
+	private struct function put( required string signedUrl, required string body, required struct headers ) {
+		http method="PUT" url=arguments.signedUrl result="local.rsp" timeout=30 {
 			for ( var h in arguments.headers ) httpparam type="header" name=h value=arguments.headers[ h ];
 			httpparam type="body" value=arguments.body;
 		}

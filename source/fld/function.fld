@@ -1800,7 +1800,7 @@
 	    </argument>
 		<argument>
 			<name>acl</name>
-			<type>string</type>
+			<type>any</type>
 			<required>No</required>
 			<description>Canned ACL signed into the URL as the request header x-amz-acl (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write). The client must send the header x-amz-acl with this value. Grants (an array) are not possible in a presigned URL.</description>
 	    </argument>
