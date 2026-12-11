@@ -20,7 +20,7 @@ public class S3GeneratePresignedURL extends S3Function {
 
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
-		if (args.length < 1 || args.length > 22) throw eng.getExceptionUtil().createFunctionException(pc, "S3GeneratePresignedURL", 1, 22, args.length);
+		if (args.length < 1 || args.length > 24) throw eng.getExceptionUtil().createFunctionException(pc, "S3GeneratePresignedURL", 1, 24, args.length);
 		String tmp;
 
 		// required
@@ -48,6 +48,9 @@ public class S3GeneratePresignedURL extends S3Function {
 		String contentLanguage = args.length > 19 && args[19] != null ? cast.toString(args[19]) : null;
 		Struct requestHeaders = args.length > 20 && !isEmpty(args[20]) ? cast.toStruct(args[20]) : null;
 		Object acl = args.length > 21 && !isEmpty(args[21]) ? args[21] : null;
+		// LDEV-7143: presigned URL of a part of a multipart upload
+		String uploadId = args.length > 22 && !isEmpty(args[22]) ? cast.toString(args[22]) : null;
+		Integer partNumber = args.length > 23 && !isEmpty(args[23]) ? Integer.valueOf(cast.toIntValue(args[23])) : null;
 
 		// for backward compatibility, when host was not existing
 		if (eng.getDecisionUtil().isNumber(host)) {
@@ -60,7 +63,7 @@ public class S3GeneratePresignedURL extends S3Function {
 			// create S3 Instance
 			S3 s3 = S3.getInstance(pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
 			return s3.generatePresignedURL(pae.bucketName, pae.objectName, expireDate, httpMethod, sseAlgorithm, sseCustomerKey, checksum, contentType, contentDisposition,
-					contentEncoding, versionId, zeroByteContent, customResponseHeaders, cacheControl, expires, contentLanguage, requestHeaders, acl).toExternalForm();
+					contentEncoding, versionId, zeroByteContent, customResponseHeaders, cacheControl, expires, contentLanguage, requestHeaders, acl, uploadId, partNumber).toExternalForm();
 		}
 		catch (Exception e) {
 			throw S3Util.toPageException(e);

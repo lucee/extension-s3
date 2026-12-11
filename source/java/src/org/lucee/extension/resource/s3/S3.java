@@ -68,6 +68,14 @@ import com.amazonaws.services.s3.model.ListVersionsRequest;
 import com.amazonaws.services.s3.model.ObjectListing;
 import com.amazonaws.services.s3.model.ObjectMetadata;
 import com.amazonaws.services.s3.model.Owner;
+import com.amazonaws.services.s3.model.ListMultipartUploadsRequest;
+import com.amazonaws.services.s3.model.MultipartUploadListing;
+import com.amazonaws.services.s3.model.ListPartsRequest;
+import com.amazonaws.services.s3.model.PartListing;
+import com.amazonaws.services.s3.model.PartSummary;
+import com.amazonaws.services.s3.model.MultipartUpload;
+import com.amazonaws.services.s3.model.CompleteMultipartUploadResult;
+import com.amazonaws.services.s3.model.AbortMultipartUploadRequest;
 import com.amazonaws.services.s3.model.PartETag;
 import com.amazonaws.services.s3.model.Permission;
 import com.amazonaws.services.s3.model.PutObjectRequest;
@@ -362,8 +370,20 @@ public class S3 {
 	public URL generatePresignedURL(String bucketName, String objectName, Date expireDate, String httpMethod, String sseAlgorithm, String sseCustomerKey, String checksum,
 			String contentType, String contentDisposition, String contentEncoding, String versionId, Boolean zeroByteContent, Struct customResponseHeaders,
 			String cacheControl, String expires, String contentLanguage, Struct requestHeaders, Object acl) throws S3Exception {
+		return generatePresignedURL(bucketName, objectName, expireDate, httpMethod, sseAlgorithm, sseCustomerKey, checksum, contentType, contentDisposition, contentEncoding,
+				versionId, zeroByteContent, customResponseHeaders, cacheControl, expires, contentLanguage, requestHeaders, acl, null, null);
+	}
+
+	/**
+	 * @param uploadId with partNumber: the URL is the presigned URL of a part of a multipart upload
+	 *            (UploadPart, PUT), can be null
+	 * @param partNumber number of the part (1 - 10000), can be null
+	 */
+	public URL generatePresignedURL(String bucketName, String objectName, Date expireDate, String httpMethod, String sseAlgorithm, String sseCustomerKey, String checksum,
+			String contentType, String contentDisposition, String contentEncoding, String versionId, Boolean zeroByteContent, Struct customResponseHeaders,
+			String cacheControl, String expires, String contentLanguage, Struct requestHeaders, Object acl, String uploadId, Integer partNumber) throws S3Exception {
 		return generatePresignedURLRaw(rb(bucketName), objectName, expireDate, httpMethod, sseAlgorithm, sseCustomerKey, checksum, contentType, contentDisposition, contentEncoding,
-				versionId, zeroByteContent, customResponseHeaders, cacheControl, expires, contentLanguage, requestHeaders, acl);
+				versionId, zeroByteContent, customResponseHeaders, cacheControl, expires, contentLanguage, requestHeaders, acl, uploadId, partNumber);
 	}
 
 	public String generateURI(String bucketName, String objectName, short uriStyle, boolean secure) throws S3Exception {
@@ -938,6 +958,41 @@ public class S3 {
 	public URL generatePresignedURLRaw(String bucketName, String objectName, Date expireDate, String httpMethod, String sseAlgorithm, String sseCustomerKey, String checksum,
 			String contentType, String contentDisposition, String contentEncoding, String versionId, Boolean zeroByteContent, Struct customResponseHeaders,
 			String cacheControl, String expires, String contentLanguage, Struct requestHeaders, Object acl) throws S3Exception {
+		return generatePresignedURLRaw(bucketName, objectName, expireDate, httpMethod, sseAlgorithm, sseCustomerKey, checksum, contentType, contentDisposition, contentEncoding,
+				versionId, zeroByteContent, customResponseHeaders, cacheControl, expires, contentLanguage, requestHeaders, acl, null, null);
+	}
+
+	/**
+	 * @param uploadId with partNumber: the URL is the presigned URL of a part of a multipart upload
+	 *            (UploadPart, PUT), can be null
+	 * @param partNumber number of the part (1 - 10000), can be null
+	 */
+	public URL generatePresignedURLRaw(String bucketName, String objectName, Date expireDate, String httpMethod, String sseAlgorithm, String sseCustomerKey, String checksum,
+			String contentType, String contentDisposition, String contentEncoding, String versionId, Boolean zeroByteContent, Struct customResponseHeaders,
+			String cacheControl, String expires, String contentLanguage, Struct requestHeaders, Object acl, String uploadId, Integer partNumber) throws S3Exception {
+		// LDEV-7143: the presigned URL of a part of a multipart upload
+		if (Util.isEmpty(uploadId, true)) uploadId = null;
+		if (uploadId != null || partNumber != null) {
+			if (uploadId == null || partNumber == null) throw new S3Exception("the arguments uploadId and partNumber can only be used together");
+			if (partNumber.intValue() < 1 || partNumber.intValue() > 10000) throw new S3Exception("invalid partNumber [" + partNumber + "], it must be between 1 and 10000");
+			if (!Util.isEmpty(httpMethod, true) && !"PUT".equalsIgnoreCase(httpMethod.trim()))
+				throw new S3Exception("invalid http method [" + httpMethod + "] for the part of a multipart upload, it must be PUT");
+			httpMethod = "PUT";
+			if (!Util.isEmpty(versionId, true)) throw new S3Exception("the arguments versionId and uploadId can not be used together");
+			uploadId = uploadId.trim();
+			boolean responseOverride = !Util.isEmpty(contentDisposition, true) || !Util.isEmpty(contentEncoding, true) || !Util.isEmpty(cacheControl, true)
+					|| !Util.isEmpty(expires, true) || !Util.isEmpty(contentLanguage, true);
+			if (!responseOverride && customResponseHeaders != null) {
+				Iterator<Key> it = customResponseHeaders.keyIterator();
+				while (it.hasNext()) {
+					if (it.next().getString().trim().toLowerCase().startsWith("response-")) {
+						responseOverride = true;
+						break;
+					}
+				}
+			}
+			if (responseOverride) throw new S3Exception("response header overrides can not be used for the part of a multipart upload (uploadId)");
+		}
 		// validated before anything else, the arguments of the dedicated headers are compared as passed
 		Map<String, String> signedHeaders = toSignedRequestHeaders(requestHeaders, acl, contentType, checksum, sseAlgorithm);
 		bucketName = improveBucketName(bucketName);
@@ -1071,6 +1126,11 @@ public class S3 {
 			GeneratePresignedUrlRequest generatePresignedUrlRequest = new GeneratePresignedUrlRequest(bucketName, objectName).withMethod(method);
 			if (versionId != null) {
 				generatePresignedUrlRequest.withVersionId(versionId);
+			}
+			if (uploadId != null) {
+				// signed query parameters, the documented way to presign UploadPart
+				generatePresignedUrlRequest.addRequestParameter("uploadId", uploadId);
+				generatePresignedUrlRequest.addRequestParameter("partNumber", partNumber.toString());
 			}
 			if (contentType != null) {
 				generatePresignedUrlRequest.withContentType(contentType);
@@ -2403,6 +2463,7 @@ public class S3 {
 	}
 
 	// ------------------------------------------------------------------------------------------------
+	// ------------------------------------------------------------------------------------------------
 	// LDEV-7144: copy of objects larger than the limit of a single CopyObject request (5 GiB)
 	// ------------------------------------------------------------------------------------------------
 
@@ -2557,6 +2618,185 @@ public class S3 {
 		}
 		catch (NumberFormatException e) {
 			return 0;
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------
+	// LDEV-7143: multipart upload driven from the outside (create, complete, abort, list)
+	// ------------------------------------------------------------------------------------------------
+
+	/**
+	 * starts a multipart upload, a missing bucket is not created
+	 *
+	 * @param acl a CannedAccessControlList or an AccessControlList, can be null
+	 * @param region region of the call (bucket mapping), can be null
+	 * @param opts metadata, headers, storage class, can be null
+	 * @return the upload id
+	 */
+	public String createMultipartUpload(String bucketName, String objectName, Object acl, String region, ObjectOptions opts) throws S3Exception {
+		bucketName = toRemoteBucket(bucketName, region);
+		bucketName = improveBucketName(bucketName);
+		objectName = improveObjectName(objectName, false);
+		ObjectMetadata md = new ObjectMetadata();
+		if (opts != null) opts.applyTo(md);
+		InitiateMultipartUploadRequest imur = new InitiateMultipartUploadRequest(bucketName, objectName, md);
+		if (acl instanceof CannedAccessControlList) imur.setCannedACL((CannedAccessControlList) acl);
+		else if (acl instanceof AccessControlList) imur.setAccessControlList((AccessControlList) acl);
+		if (opts != null) opts.applyTo(imur);
+		AmazonS3Client client = getAmazonS3(bucketName, region);
+		try {
+			String uploadId = client.initiateMultipartUpload(imur).getUploadId();
+			// the upload id is a bearer for the upload, only at debug level
+			if (log != null) log.debug("S3", "create multipart upload for [" + bucketName + "/" + objectName + "]");
+			return uploadId;
+		}
+		catch (AmazonServiceException se) {
+			throw toS3Exception(se);
+		}
+		finally {
+			client.release();
+		}
+	}
+
+	/**
+	 * completes a multipart upload
+	 *
+	 * @param parts the parts, sorted by the part number
+	 */
+	public CompleteMultipartUploadResult completeMultipartUpload(String bucketName, String objectName, String uploadId, List<PartETag> parts) throws S3Exception {
+		bucketName = improveBucketName(rb(bucketName));
+		objectName = improveObjectName(objectName, false);
+		AmazonS3Client client = getAmazonS3(bucketName, null);
+		try {
+			CompleteMultipartUploadResult res = client.completeMultipartUpload(new CompleteMultipartUploadRequest(bucketName, objectName, uploadId, parts));
+			if (log != null) log.debug("S3", "complete multipart upload (" + parts.size() + " parts) for [" + bucketName + "/" + objectName + "]");
+			return res;
+		}
+		catch (AmazonServiceException se) {
+			throw toS3Exception(se);
+		}
+		finally {
+			client.release();
+			flushExists(bucketName, objectName);
+		}
+	}
+
+	/**
+	 * aborts a multipart upload
+	 *
+	 * @param ignoreMissing an upload that does not exist (NoSuchUpload) is not an error
+	 */
+	public void abortMultipartUpload(String bucketName, String objectName, String uploadId, boolean ignoreMissing) throws S3Exception {
+		bucketName = improveBucketName(rb(bucketName));
+		objectName = improveObjectName(objectName, false);
+		AmazonS3Client client = getAmazonS3(bucketName, null);
+		try {
+			client.abortMultipartUpload(new AbortMultipartUploadRequest(bucketName, objectName, uploadId));
+		}
+		catch (AmazonServiceException se) {
+			if (ignoreMissing && "NoSuchUpload".equals(se.getErrorCode())) return;
+			throw toS3Exception(se);
+		}
+		finally {
+			client.release();
+		}
+	}
+
+	/**
+	 * the multipart uploads of a bucket that are not completed or aborted, not cached
+	 *
+	 * @param prefix only uploads of objects with this prefix, can be null
+	 * @param maxResults maximum number of rows, 0 for all
+	 * @return query with the columns objectName, uploadId, initiated, storageClass, owner, initiator
+	 */
+	public Query listMultipartUploads(String bucketName, String prefix, long maxResults) throws S3Exception, PageException {
+		bucketName = improveBucketName(rb(bucketName));
+		CFMLEngine eng = CFMLEngineFactory.getInstance();
+		Creation creator = eng.getCreationUtil();
+		Key kName = creator.createKey("objectName"), kId = creator.createKey("uploadId"), kInit = creator.createKey("initiated"),
+				kClass = creator.createKey("storageClass"), kOwner = creator.createKey("owner"), kInitiator = creator.createKey("initiator");
+		Query qry = creator.createQuery(new Key[] { kName, kId, kInit, kClass, kOwner, kInitiator }, 0, "uploads");
+		int pageSize = pageSize("lucee.s3.listUploadsPageSize");
+		if (maxResults > 0 && maxResults < pageSize) pageSize = (int) maxResults; // no need to fetch more rows than returned
+		AmazonS3Client client = getAmazonS3(bucketName, null);
+		try {
+			ListMultipartUploadsRequest req = new ListMultipartUploadsRequest(bucketName).withMaxUploads(pageSize);
+			if (!Util.isEmpty(prefix)) req.setPrefix(improveObjectName(prefix));
+			while (true) {
+				MultipartUploadListing listing = client.listMultipartUploads(req);
+				for (MultipartUpload mu: listing.getMultipartUploads()) {
+					if (maxResults > 0 && qry.getRecordcount() >= maxResults) return qry;
+					int row = qry.addRow();
+					qry.setAt(kName, row, mu.getKey());
+					qry.setAt(kId, row, mu.getUploadId());
+					qry.setAt(kInit, row, mu.getInitiated() == null ? null : creator.createDateTime(mu.getInitiated().getTime()));
+					qry.setAt(kClass, row, mu.getStorageClass());
+					qry.setAt(kOwner, row, mu.getOwner() == null ? null : mu.getOwner().getDisplayName());
+					qry.setAt(kInitiator, row, mu.getInitiator() == null ? null : mu.getInitiator().getDisplayName());
+				}
+				if (!listing.isTruncated() || (maxResults > 0 && qry.getRecordcount() >= maxResults)) return qry;
+				req.setKeyMarker(listing.getNextKeyMarker());
+				req.setUploadIdMarker(listing.getNextUploadIdMarker());
+			}
+		}
+		catch (AmazonServiceException se) {
+			throw toS3Exception(se);
+		}
+		finally {
+			client.release();
+		}
+	}
+
+	/**
+	 * the parts uploaded so far for a multipart upload, not cached
+	 *
+	 * @param maxResults maximum number of rows, 0 for all
+	 * @return query with the columns partNumber, size, eTag, lastModified
+	 */
+	public Query listParts(String bucketName, String objectName, String uploadId, long maxResults) throws S3Exception, PageException {
+		bucketName = improveBucketName(rb(bucketName));
+		objectName = improveObjectName(objectName, false);
+		CFMLEngine eng = CFMLEngineFactory.getInstance();
+		Creation creator = eng.getCreationUtil();
+		Key kNr = creator.createKey("partNumber"), kSize = creator.createKey("size"), kETag = creator.createKey("eTag"), kMod = creator.createKey("lastModified");
+		Query qry = creator.createQuery(new Key[] { kNr, kSize, kETag, kMod }, 0, "parts");
+		int pageSize = pageSize("lucee.s3.listPartsPageSize");
+		if (maxResults > 0 && maxResults < pageSize) pageSize = (int) maxResults; // no need to fetch more rows than returned
+		AmazonS3Client client = getAmazonS3(bucketName, null);
+		try {
+			ListPartsRequest req = new ListPartsRequest(bucketName, objectName, uploadId).withMaxParts(pageSize);
+			while (true) {
+				PartListing listing = client.listParts(req);
+				for (PartSummary ps: listing.getParts()) {
+					if (maxResults > 0 && qry.getRecordcount() >= maxResults) return qry;
+					int row = qry.addRow();
+					qry.setAt(kNr, row, Double.valueOf(ps.getPartNumber()));
+					qry.setAt(kSize, row, Double.valueOf(ps.getSize()));
+					qry.setAt(kETag, row, ps.getETag());
+					qry.setAt(kMod, row, ps.getLastModified() == null ? null : creator.createDateTime(ps.getLastModified().getTime()));
+				}
+				if (!listing.isTruncated() || (maxResults > 0 && qry.getRecordcount() >= maxResults)) return qry;
+				req.setPartNumberMarker(listing.getNextPartNumberMarker());
+			}
+		}
+		catch (AmazonServiceException se) {
+			throw toS3Exception(se);
+		}
+		finally {
+			client.release();
+		}
+	}
+
+	/** page size of a listing (system property / environment variable), 1 - 1000, default 1000 */
+	private static int pageSize(String name) {
+		String str = S3Util.getSystemPropOrEnvVar(name, null);
+		if (Util.isEmpty(str, true)) return 1000;
+		try {
+			int i = Integer.parseInt(str.trim());
+			return i < 1 ? 1000 : Math.min(i, 1000);
+		}
+		catch (NumberFormatException e) {
+			return 1000;
 		}
 	}
 
