@@ -3,13 +3,15 @@
 	result = {};
 	try {
 		a = deserializeJSON( url.args );
-		res = s3GeneratePostPolicy(
-			bucketNameOrPath = a.bucket,
-			objectName = a.objectName ?: "",
-			keyPrefix = a.keyPrefix ?: "",
-			expireDate = structKeyExists( a, "expireSeconds" ) ? dateAdd( "s", a.expireSeconds, now() ) : nullValue(),
-			conditions = a.conditions ?: {}
-		);
+		// expireDate only when given (a null can not be passed to a datetime argument)
+		if ( structKeyExists( a, "expireSeconds" ) ) {
+			res = s3GeneratePostPolicy( bucketNameOrPath = a.bucket, objectName = a.objectName ?: "", keyPrefix = a.keyPrefix ?: "",
+				expireDate = dateAdd( "s", a.expireSeconds, now() ), conditions = a.conditions ?: {} );
+		}
+		else {
+			res = s3GeneratePostPolicy( bucketNameOrPath = a.bucket, objectName = a.objectName ?: "", keyPrefix = a.keyPrefix ?: "",
+				conditions = a.conditions ?: {} );
+		}
 		result.value = {
 			url: res.url,
 			fields: res.fields,
