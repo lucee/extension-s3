@@ -47,6 +47,10 @@ import com.amazonaws.services.s3.model.CanonicalGrantee;
 import com.amazonaws.services.s3.model.CannedAccessControlList;
 import com.amazonaws.services.s3.model.CompleteMultipartUploadRequest;
 import com.amazonaws.services.s3.model.CopyObjectRequest;
+import com.amazonaws.services.s3.model.CopyPartRequest;
+import com.amazonaws.services.s3.model.CopyPartResult;
+import com.amazonaws.services.s3.model.GetObjectMetadataRequest;
+import com.amazonaws.services.s3.model.AbortMultipartUploadRequest;
 import com.amazonaws.services.s3.model.CreateBucketRequest;
 import com.amazonaws.services.s3.model.DeleteObjectsRequest;
 import com.amazonaws.services.s3.model.MultiObjectDeleteException;
@@ -2206,13 +2210,14 @@ public class S3 {
 		try {
 			CopyObjectRequest cor = new CopyObjectRequest(srcBucketName, srcObjectName, trgBucketName, trgObjectName);
 			if (opts != null) {
-				if (opts.hasMetaData()) cor.setNewObjectMetadata(opts.mergeInto(srcClient.getObjectMetadata(srcBucketName, srcObjectName)));
+				// the metadata of the version that is copied (LDEV-7144)
+				if (opts.hasMetaData()) cor.setNewObjectMetadata(opts.mergeInto(srcClient.getObjectMetadata(new GetObjectMetadataRequest(srcBucketName, srcObjectName, opts.getSourceVersionId()))));
 				opts.applyTo(cor);
 			}
 
 			if (acl != null) setACL(cor, acl);
 			try {
-				trgClient.copyObject(cor);
+				copy(trgClient, cor, acl, opts);
 				if (log != null) log.debug("S3", "copy object from [" + srcBucketName + "/" + srcObjectName + " to " + trgBucketName + "/" + trgObjectName + "]");
 			}
 			catch (AmazonServiceException se) {
@@ -2259,7 +2264,7 @@ public class S3 {
 							clientTarget.createBucket(cbr);
 						}
 
-						trgClient.copyObject(cor);
+						copy(trgClient, cor, acl, opts);
 						if (log != null)
 							log.debug("S3", "copy object from [" + srcBucketName + "/" + srcObjectName + " to " + trgBucketName + "/" + trgObjectName + "] (fallback)");
 					}
@@ -2279,6 +2284,164 @@ public class S3 {
 		finally {
 			srcClient.release();
 			trgClient.release();
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------
+	// LDEV-7144: copy of objects larger than the limit of a single CopyObject request (5 GiB)
+	// ------------------------------------------------------------------------------------------------
+
+	/** the largest object a single CopyObject request can copy */
+	static final long SINGLE_COPY_LIMIT = 5L * 1024L * 1024L * 1024L;
+	private static final long MIN_PART_SIZE = 5L * 1024L * 1024L;
+	private static final int MAX_PARTS = 10000;
+	/**
+	 * objects larger than this are copied with a multipart copy, below 5 GiB the size of the source is
+	 * looked up before the copy (lucee.s3.multipartCopyThreshold, bytes). Read for every copy (a lookup
+	 * in the system properties / environment), so it can be changed at runtime.
+	 */
+	static long multipartCopyThreshold() {
+		return Math.min(SINGLE_COPY_LIMIT, toSize(S3Util.getSystemPropOrEnvVar("lucee.s3.multipartCopyThreshold", null), SINGLE_COPY_LIMIT, 1));
+	}
+
+	/** size of the parts of a multipart copy (lucee.s3.multipartCopyPartSize, bytes, at least 5 MiB) */
+	static long multipartCopyPartSize() {
+		return Math.max(MIN_PART_SIZE, toSize(S3Util.getSystemPropOrEnvVar("lucee.s3.multipartCopyPartSize", null), 256L * 1024L * 1024L, 1));
+	}
+
+	private static long toSize(String str, long defaultValue, long min) {
+		if (Util.isEmpty(str, true)) return defaultValue;
+		try {
+			long l = Long.parseLong(str.trim());
+			return l >= min ? l : defaultValue;
+		}
+		catch (NumberFormatException e) {
+			return defaultValue;
+		}
+	}
+
+	/**
+	 * Copies an object: one CopyObject request (the fast path, no extra request), a multipart copy when
+	 * S3 answers that the source is too large for a single copy. When the threshold is set below the
+	 * limit of S3 (lucee.s3.multipartCopyThreshold), the size of the source is looked up first.
+	 */
+	private void copy(AmazonS3Client trgClient, CopyObjectRequest cor, Object acl, ObjectOptions opts) throws S3Exception {
+		long threshold = multipartCopyThreshold();
+		if (threshold < SINGLE_COPY_LIMIT) {
+			ObjectMetadata md = sourceMetadata(cor);
+			if (md.getContentLength() > threshold) {
+				multipartCopy(trgClient, cor, acl, opts, md);
+				return;
+			}
+		}
+		try {
+			trgClient.copyObject(cor);
+		}
+		catch (AmazonServiceException se) {
+			if (!isCopySourceTooLarge(se)) throw se;
+			multipartCopy(trgClient, cor, acl, opts, sourceMetadata(cor));
+		}
+	}
+
+	private static boolean isCopySourceTooLarge(AmazonServiceException se) {
+		if (!"InvalidRequest".equals(se.getErrorCode())) return false;
+		String msg = se.getErrorMessage();
+		return msg != null && msg.toLowerCase().contains("larger than the maximum allowable size");
+	}
+
+	/** the metadata of the source of a copy (with the version of the copy), from the client of the source */
+	private ObjectMetadata sourceMetadata(CopyObjectRequest cor) throws S3Exception {
+		AmazonS3Client client = getAmazonS3(cor.getSourceBucketName(), null);
+		try {
+			return client.getObjectMetadata(new GetObjectMetadataRequest(cor.getSourceBucketName(), cor.getSourceKey(), cor.getSourceVersionId()));
+		}
+		finally {
+			client.release();
+		}
+	}
+
+	/**
+	 * Copies an object with a multipart upload: every part is copied with UploadPartCopy (sequentially,
+	 * no threads) on the client of the target, all parts are bound to the ETag of the source, so a change
+	 * of the source during the copy fails the copy instead of mixing two versions. On any failure the
+	 * upload is aborted.
+	 *
+	 * @param srcMd metadata of the source (size, ETag, metadata)
+	 */
+	private void multipartCopy(AmazonS3Client trgClient, CopyObjectRequest cor, Object acl, ObjectOptions opts, ObjectMetadata srcMd) throws S3Exception {
+		String srcBucket = cor.getSourceBucketName();
+		String srcKey = cor.getSourceKey();
+		String trgBucket = cor.getDestinationBucketName();
+		String trgKey = cor.getDestinationKey();
+		long size = srcMd.getContentLength();
+
+		// UploadPartCopy does not take the metadata over, the target gets the metadata of the source,
+		// or the new metadata merged into it (same as a single copy)
+		ObjectMetadata md = cor.getNewObjectMetadata() != null ? cor.getNewObjectMetadata() : new ObjectOptions().mergeInto(srcMd);
+		InitiateMultipartUploadRequest imur = new InitiateMultipartUploadRequest(trgBucket, trgKey, md);
+		if (acl instanceof CannedAccessControlList) imur.setCannedACL((CannedAccessControlList) acl);
+		else if (acl instanceof AccessControlList) imur.setAccessControlList((AccessControlList) acl);
+		if (opts != null) opts.applyTo(imur);
+
+		long partSize = multipartCopyPartSize();
+		if ((size + partSize - 1) / partSize > MAX_PARTS) {
+			// grow the parts (in full MiB), so the object fits into the maximum number of parts
+			long mib = 1024L * 1024L;
+			partSize = ((size + MAX_PARTS - 1) / MAX_PARTS + mib - 1) / mib * mib;
+		}
+		String etag = srcMd.getETag();
+		int failPart = testFailPart();
+
+		String uploadId = trgClient.initiateMultipartUpload(imur).getUploadId();
+		boolean completed = false;
+		try {
+			List<PartETag> etags = new ArrayList<PartETag>();
+			int partNumber = 1;
+			for (long first = 0; first < size || (size == 0 && partNumber == 1); first += partSize, partNumber++) {
+				if (partNumber == failPart) throw new S3Exception("multipart copy failed at part [" + partNumber + "] (test)");
+				long last = Math.min(first + partSize, size) - 1;
+				CopyPartRequest cpr = new CopyPartRequest().withSourceBucketName(srcBucket).withSourceKey(srcKey).withSourceVersionId(cor.getSourceVersionId())
+						.withDestinationBucketName(trgBucket).withDestinationKey(trgKey).withUploadId(uploadId).withPartNumber(partNumber);
+				if (size > 0) cpr.withFirstByte(first).withLastByte(last);
+				if (etag != null) cpr.withMatchingETagConstraint(etag);
+				CopyPartResult res = trgClient.copyPart(cpr);
+				// the SDK returns null when a constraint is not met (HTTP 412)
+				if (res == null) {
+					S3Exception e = new S3Exception("could not copy [" + srcBucket + "/" + srcKey + "] to [" + trgBucket + "/" + trgKey + "], the source object changed during the copy");
+					e.setErrorCode("PreconditionFailed");
+					throw e;
+				}
+				etags.add(res.getPartETag());
+				if (size == 0) break;
+			}
+			trgClient.completeMultipartUpload(new CompleteMultipartUploadRequest(trgBucket, trgKey, uploadId, etags));
+			completed = true;
+			if (log != null) log.debug("S3", "multipart copy (" + etags.size() + " parts) from [" + srcBucket + "/" + srcKey + "] to [" + trgBucket + "/" + trgKey + "]");
+		}
+		finally {
+			if (!completed) {
+				try {
+					trgClient.abortMultipartUpload(new AbortMultipartUploadRequest(trgBucket, trgKey, uploadId));
+				}
+				catch (Exception e) {
+					if (log != null) log.error("S3", "could not abort the multipart copy [" + uploadId + "] of [" + trgBucket + "/" + trgKey + "]", e);
+				}
+			}
+		}
+	}
+
+	/**
+	 * test hook: the system property lucee.s3.test.multipartCopyFailPart makes the multipart copy fail at
+	 * that part (to test that the upload is aborted), 0 = off
+	 */
+	private static int testFailPart() {
+		String str = System.getProperty("lucee.s3.test.multipartCopyFailPart");
+		if (Util.isEmpty(str, true)) return 0;
+		try {
+			return Integer.parseInt(str.trim());
+		}
+		catch (NumberFormatException e) {
+			return 0;
 		}
 	}
 
@@ -2357,7 +2520,7 @@ public class S3 {
 				trg = trgDir + key.substring(srcDir.length());
 				CopyObjectRequest cor = new CopyObjectRequest(srcBucketName, src, trgBucketName, trg);
 				if (acl != null) setACL(cor, acl);
-				trgClient.copyObject(cor);
+				copy(trgClient, cor, acl, null);
 			}
 			if (log != null) log.debug("S3", "copy directory (" + keys.size() + " objects) from [" + srcBucketName + "/" + srcDir + "] to [" + trgBucketName + "/" + trgDir + "]");
 		}

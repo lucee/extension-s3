@@ -76,6 +76,8 @@ component {
 | `LUCEE_S3_POOL_SOCKETTIMEOUT` | `lucee.s3.pool.sockettimeout`    | Socket read timeout in ms (default: 50000) |
 | `LUCEE_S3_POOL_CONNECTIONMAXIDLEMILLIS` | `lucee.s3.pool.connectionmaxidlemillis` | Idle connection TTL in ms (default: 60000) |
 | `LUCEE_S3_POOL_WARNUTILIZATION` | `lucee.s3.pool.warnutilization` | Log when in-flight requests reach this fraction of `maxConnections` (default: 0.8; use `0` to disable) |
+| `LUCEE_S3_MULTIPARTCOPYTHRESHOLD` | `lucee.s3.multipartCopyThreshold` | `s3Copy` / `s3Move` of objects larger than this (bytes) use a multipart copy (default and maximum: 5 GiB, the limit of a single copy request; below that the size of the source is looked up before every copy) |
+| `LUCEE_S3_MULTIPARTCOPYPARTSIZE` | `lucee.s3.multipartCopyPartSize` | Part size of a multipart copy in bytes (default: 256 MiB, minimum 5 MiB; grows when the object would need more than 10,000 parts) |
 | `LUCEE_S3_BUCKETSUFFIXES`     | `lucee.s3.bucketsuffixes`        | JSON map of region to bucket name suffix, e.g. `{"eu-west-1":"-dr"}` (see [Bucket Name Suffix per Region](#bucket-name-suffix-per-region-dr-failover)) |
 | `LUCEE_S3_BUCKETSUFFIXEXCLUDE` | `lucee.s3.bucketsuffixexclude`  | Comma separated bucket names (or `prefix*`) that never get a suffix |
 | `LUCEE_S3_BUCKETPREFIXES`     | `lucee.s3.bucketprefixes`        | JSON map of region to bucket name prefix, e.g. `{"us-west-2":"livestock-"}` (see [Bucket Name Prefix per Region](#bucket-name-prefix-per-region)) |
@@ -153,6 +155,7 @@ s3write("my-bucket", "hello.txt", "Hello World");
 
 // copy / move / delete
 s3copy("my-bucket", "hello.txt", "other-bucket", "copy.txt");
+s3copy(srcBucketName="my-bucket", srcObjectName="hello.txt", trgBucketName="other-bucket", trgObjectName="old.txt", srcVersionId=versionId); // a specific version of the source
 s3move("my-bucket", "hello.txt", "other-bucket", "moved.txt");
 s3delete("my-bucket", "hello.txt");
 

@@ -1433,7 +1433,8 @@
 	<function>
 		<name>S3Copy</name>
 		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3Copy</class>
-		<description>Copies an object in S3 from one bucket to an other.</description>
+		<description>Copies an object in S3 from one bucket to an other.
+		Objects larger than 5 GiB are copied with a multipart copy (UploadPartCopy, parts of 256 MiB, sequential); the system properties / environment variables lucee.s3.multipartCopyThreshold and lucee.s3.multipartCopyPartSize (bytes) change the threshold and the part size. If the copy fails, the multipart upload is aborted (needs s3:AbortMultipartUpload).</description>
 		<argument>
 			<name>srcBucketName</name>
 			<alias>srcBucket,sourceBucketName,sourceBucket</alias>
@@ -1532,6 +1533,13 @@
 			<required>No</required>
 			<description>Storage class of the object, for example STANDARD, STANDARD_IA, ONEZONE_IA, INTELLIGENT_TIERING, GLACIER or DEEP_ARCHIVE. Which storage classes are available depends on the provider. If not defined the default of the bucket/provider is used.</description>
 	    </argument>
+		<argument>
+			<name>srcVersionId</name>
+			<alias>sourceVersionId</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Version of the source object that is copied (needs a bucket with versioning, and the permission s3:GetObjectVersion). If not defined the latest version is used.</description>
+	    </argument>
 		<return>
 			<type>void</type>
 		</return>
@@ -1543,7 +1551,8 @@
 	<function>
 		<name>S3Move</name>
 		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3Move</class>
-		<description>Moves an object in S3 from one bucket to an other.</description>
+		<description>Moves an object in S3 from one bucket to an other.
+		Objects larger than 5 GiB are copied with a multipart copy (UploadPartCopy, parts of 256 MiB, sequential); the system properties / environment variables lucee.s3.multipartCopyThreshold and lucee.s3.multipartCopyPartSize (bytes) change the threshold and the part size. If the copy fails, the multipart upload is aborted (needs s3:AbortMultipartUpload).</description>
 		<argument>
 			<name>srcBucketName</name>
 			<alias>srcBucket,sourceBucketName,sourceBucket</alias>
@@ -1641,6 +1650,13 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Storage class of the object, for example STANDARD, STANDARD_IA, ONEZONE_IA, INTELLIGENT_TIERING, GLACIER or DEEP_ARCHIVE. Which storage classes are available depends on the provider. If not defined the default of the bucket/provider is used.</description>
+	    </argument>
+		<argument>
+			<name>srcVersionId</name>
+			<alias>sourceVersionId</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Version of the source object that is moved (needs a bucket with versioning, and the permission s3:GetObjectVersion). If not defined the latest version is used. The source object is deleted afterwards as without this argument (on a versioned bucket a delete marker is added, the version itself stays).</description>
 	    </argument>
 		<return>
 			<type>void</type>
