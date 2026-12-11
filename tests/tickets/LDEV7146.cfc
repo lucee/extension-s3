@@ -6,6 +6,9 @@
  * The cache specs run against the S3 compatible server from the S3_CUSTOM_* environment variables (MinIO in the CI),
  * the request timeout specs use a local socket that accepts the connection but never answers (no network needed).
  */
+import java.net.InetAddress;
+import java.net.ServerSocket;
+
 component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 	function run( testResults, testBox ) {
@@ -103,7 +106,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 			beforeEach( function() {
 				// accepts connections (backlog) but never answers
-				variables.sock = new java:java.net.ServerSocket( 0, 50, java:java.net.InetAddress::getByName( "127.0.0.1" ) );
+				variables.sock = new ServerSocket( 0, 50, InetAddress::getByName( "127.0.0.1" ) );
 				variables.deadHost = "http://127.0.0.1:" & variables.sock.getLocalPort();
 			});
 
