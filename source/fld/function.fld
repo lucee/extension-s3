@@ -1460,7 +1460,7 @@
 			<alias>aclObject</alias>
 			<type>object</type>
 			<required>No</required>
-			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read) or an array of struct where each struct represents an ACL grant</description>
+			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write) or an array of struct where each struct represents an ACL grant</description>
 	    </argument>
 		<argument>
 			<name>location</name>
@@ -1570,7 +1570,7 @@
 			<alias>aclObject</alias>
 			<type>object</type>
 			<required>No</required>
-			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read) or an array of struct where each struct represents an ACL grant</description>
+			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write) or an array of struct where each struct represents an ACL grant</description>
 	    </argument>
 		<argument>
 			<name>location</name>
@@ -1734,7 +1734,7 @@
 			<alias>customResponseHeaders</alias>
 			<type>struct</type>
 			<required>No</required>
-			<description>Struct of custom response headers. Keys starting with "response-" are S3 response header overrides the presigned URL forces on the response (valid keys: response-cache-control, response-content-disposition, response-content-encoding, response-content-language, response-content-type, response-expires). All other keys are custom metadata prefixed with "x-amz-meta-" (prefix is optional, function will add it if missed).</description>
+			<description>Struct of custom response headers. Keys starting with "response-" are S3 response header overrides the presigned URL forces on the response (valid keys: response-cache-control, response-content-disposition, response-content-encoding, response-content-language, response-content-type, response-expires). All other keys are custom metadata prefixed with "x-amz-meta-" (prefix is optional, function will add it if missed); they are added as query parameters, not as request headers. Only "response-*" keys are meaningful here, use the argument headers for anything that must be sent as a request header.</description>
 	    </argument>
 		<argument>
 			<name>accessKeyId</name>
@@ -1790,6 +1790,19 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Content-Language header S3 returns with the response (e.g. "en-US"), only supported for GET.</description>
+	    </argument>
+		<argument>
+			<name>headers</name>
+			<alias>requestHeaders,signedHeaders</alias>
+			<type>struct</type>
+			<required>No</required>
+			<description>Request headers that are signed into the URL (listed in X-Amz-SignedHeaders), for example { "Content-Type": "image/png", "x-amz-acl": "bucket-owner-full-control", "x-amz-meta-owner": "42", "x-amz-storage-class": "STANDARD_IA", "x-amz-server-side-encryption": "AES256" }. The client must send exactly these headers with exactly these values, otherwise S3 answers 403 SignatureDoesNotMatch. Names are used literally (a user metadata header is passed as "x-amz-meta-name"), compared case insensitive and signed in lower case. Allowed are x-amz-* headers and Content-Type, Content-MD5, Content-Encoding, Content-Disposition, Content-Language, Cache-Control and Expires; the headers the signature sets itself (host, authorization, x-amz-date, x-amz-security-token, x-amz-content-sha256, x-amz-algorithm, x-amz-credential, x-amz-signature, x-amz-signedheaders, x-amz-expires) are not allowed. Values must not be empty or contain control characters, x-amz-meta-* values must be ASCII. A header that is also set by type, checksum, sseAlgorithm or acl must have the same value. A Content-Type set here is always a request header, independent of the response header overrides. With temporary credentials (instance role, web identity, a session token) the URL contains X-Amz-Security-Token and stops working when that session expires, whatever the expiration date says (SigV4 allows at most 7 days).</description>
+	    </argument>
+		<argument>
+			<name>acl</name>
+			<type>string</type>
+			<required>No</required>
+			<description>Canned ACL signed into the URL as the request header x-amz-acl (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write). The client must send the header x-amz-acl with this value. Grants (an array) are not possible in a presigned URL.</description>
 	    </argument>
 		<return>
 			<type>string</type>

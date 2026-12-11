@@ -167,7 +167,7 @@ public class AccessControlListUtil {
 		if (dec.isSimpleValue(objACL)) {
 			String str = cast.toString(objACL, "");
 			CannedAccessControlList acl = S3.toACL(str, null);
-			if (acl == null) throw new S3Exception("invalid access control list definition [" + str + "]");
+			if (acl == null) throw new S3Exception("invalid access control list definition [" + str + "], valid values are [" + S3.CANNED_ACL_LIST + "]");
 			return acl;
 		}
 
