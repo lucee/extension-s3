@@ -469,6 +469,14 @@ public class S3 {
 		return getMetaDataRaw(rb(bucketName), objectName);
 	}
 
+	/**
+	 * the metadata of an object with a single HEAD request (no listing, no ACL lookup), see
+	 * getMetaDataLeanRaw
+	 */
+	public Struct getMetaDataLean(String bucketName, String objectName) throws S3Exception {
+		return getMetaDataLeanRaw(rb(bucketName), objectName);
+	}
+
 	public ObjectMetadata getObjectMetadata(String bucketName, String objectName) throws S3Exception {
 		return getObjectMetadataRaw(rb(bucketName), objectName);
 	}
@@ -2930,6 +2938,54 @@ public class S3 {
 			}
 		}
 		throw new S3Exception("there is no physical object [" + bucketName + "/" + objectName + "]");
+	}
+
+	/**
+	 * The metadata of an object with one HEAD request and nothing else: no ListObjects, no
+	 * GetObjectAcl, no exists cache, and no GetBucketLocation when a region is configured or the region
+	 * of the bucket is already known. So the call only needs s3:GetObject. The result has no acl, owner*
+	 * and region keys, a "directory" (key prefix without an object) is not detected and is not found.
+	 */
+	public Struct getMetaDataLeanRaw(String bucketName, String objectName) throws S3Exception {
+		bucketName = improveBucketName(bucketName);
+		objectName = improveObjectName(objectName);
+		if (Util.isEmpty(objectName)) throw new S3Exception("an object name is required to read the metadata without the ACL (acl=false)");
+
+		// a configured region avoids GetBucketLocation, only without one toRegion falls back to it
+		String region = null;
+		Region cached = cache.bucketRegions.get(bucketName);
+		if (cached != null && cached != RegionFactory.ERROR) region = toString(cached);
+		else if (!Util.isEmpty(defaultRegion, true)) region = defaultRegion;
+
+		AmazonS3Client client = getAmazonS3(bucketName, region);
+		ObjectMetadata omd;
+		try {
+			if (log != null) log.debug("S3", "head [" + bucketName + "/" + objectName + "] for meta data (without acl)");
+			omd = client.getObjectMetadata(bucketName, objectName);
+		}
+		catch (AmazonServiceException se) {
+			S3Exception e = toS3Exception(se);
+			e.setLocation(bucketName, objectName);
+			throw e;
+		}
+		finally {
+			client.release();
+		}
+
+		Struct data = CFMLEngineFactory.getInstance().getCreationUtil().createStruct();
+		data.setEL("bucketName", bucketName);
+		data.setEL("objectName", objectName);
+		if (omd.getLastModified() != null) data.setEL("lastModified", omd.getLastModified());
+		data.setEL("size", omd.getContentLength());
+		data.setEL("directory", Boolean.FALSE);
+		data.setEL("file", Boolean.TRUE);
+		data.setEL("exists", Boolean.TRUE);
+		data.setEL("bucket", Boolean.FALSE);
+		MetaDataStructs.addFlat(data, omd);
+		if (omd.getVersionId() != null) data.setEL("versionId", omd.getVersionId());
+		data.setEL("metadata", MetaDataStructs.toMetadata(omd));
+		data.setEL("headers", MetaDataStructs.toHeaders(omd));
+		return data;
 	}
 
 	public ObjectMetadata getObjectMetadataRaw(String bucketName, String objectName) throws S3Exception {
