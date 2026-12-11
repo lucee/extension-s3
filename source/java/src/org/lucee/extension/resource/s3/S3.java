@@ -1896,18 +1896,24 @@ public class S3 {
 				throw new S3Exception("can't delete directory " + bucketName + "/" + objectName + ", directory is not empty");
 			}
 
-			// clear cache
-			Iterator<KeyVersion> it = matches.iterator();
-			KeyVersion kv;
-			while (it.hasNext()) {
-				kv = it.next();
-				flushExists(bucketName, kv.getKey());
-			}
 			if (matches.size() > 0) {
-				DeleteObjectsRequest dor = new DeleteObjectsRequest(bucketName).withKeys(matches).withQuiet(false);
-				client.deleteObjects(dor);
-				flushExists(bucketName, objectName);
-				if (log != null) log.debug("S3", "deleted object in bucket [" + bucketName + "]");
+				// the keys are collected first (the "not empty" check above must pass before anything is deleted),
+				// then deleted in requests of at most DELETE_BATCH_SIZE keys, the limit of DeleteObjects.
+				// A batch that fails for some keys does not stop the other batches.
+				S3DeleteResult result = new S3DeleteResult();
+				try {
+					deleteBatches(client, bucketName, matches, result);
+				}
+				finally {
+					// clear cache, for every key, also the ones that failed (we do not know their state)
+					if (matches.size() > DELETE_FLUSH_KEYS_MAX) flushExists(bucketName, false);
+					else for (KeyVersion kv: matches) {
+						flushExists(bucketName, kv.getKey());
+					}
+					flushExists(bucketName, objectName);
+				}
+				if (log != null) log.debug("S3", "deleted " + result.getDeleted().size() + " of " + matches.size() + " objects in bucket [" + bucketName + "]");
+				if (!result.getErrors().isEmpty()) throw toS3Exception(bucketName, objectName, result.getErrors());
 				// we create parent because before it maybe was a pseudi dir
 				createParentDirectory(bucketName, objectName, true);
 			}
@@ -1920,6 +1926,71 @@ public class S3 {
 			flushExists(bucketName, objectName);
 			client.release();
 		}
+	}
+
+	private static final int DELETE_ERRORS_IN_MESSAGE = 5;
+
+	private static S3Exception toS3Exception(String bucketName, String objectName, List<S3DeleteResult.Failure> errors) {
+		StringBuilder sb = new StringBuilder("can't delete directory ").append(bucketName).append('/').append(objectName).append(", ").append(errors.size())
+				.append(errors.size() == 1 ? " object" : " objects").append(" could not be deleted: ");
+		int max = Math.min(DELETE_ERRORS_IN_MESSAGE, errors.size());
+		for (int i = 0; i < max; i++) {
+			S3DeleteResult.Failure f = errors.get(i);
+			if (i > 0) sb.append(", ");
+			sb.append('[').append(f.getKey()).append("] ").append(f.getCode());
+			if (!Util.isEmpty(f.getMessage(), true)) sb.append(" (").append(f.getMessage()).append(')');
+		}
+		if (errors.size() > max) sb.append(", ...");
+		S3Exception e = new S3Exception(sb.toString());
+		S3DeleteResult.Failure first = errors.get(0);
+		if (!Util.isEmpty(first.getCode(), true)) e.setErrorCode(first.getCode());
+		e.setLocation(bucketName, first.getKey());
+		return e;
+	}
+
+	/**
+	 * Deletes the keys with the DeleteObjects operation, at most DELETE_BATCH_SIZE keys per request
+	 * (quiet, so the response only contains the errors). Keys that can not be deleted are added to
+	 * result.getErrors() and do not stop the remaining batches, all others are added to
+	 * result.getDeleted(). Does not touch the cache.
+	 * 
+	 * @return the number of DeleteObjects requests sent
+	 * @throws AmazonServiceException if a request as a whole fails (for example access denied)
+	 */
+	private int deleteBatches(AmazonS3Client client, String bucketName, List<KeyVersion> all, S3DeleteResult result) {
+		int requests = 0;
+		for (int from = 0; from < all.size(); from += DELETE_BATCH_SIZE) {
+			List<KeyVersion> batch = all.subList(from, Math.min(from + DELETE_BATCH_SIZE, all.size()));
+			Set<String> failed = new HashSet<>();
+			try {
+				requests++;
+				client.deleteObjects(new DeleteObjectsRequest(bucketName).withKeys(new ArrayList<>(batch)).withQuiet(true));
+			}
+			catch (MultiObjectDeleteException mode) {
+				for (DeleteError de: mode.getErrors()) {
+					String key = improveObjectName(de.getKey());
+					String versionId = Util.isEmpty(de.getVersionId(), true) ? null : de.getVersionId();
+					// not every server reports the version id, if only one version of the key was requested we know it
+					if (versionId == null) {
+						int matches = 0;
+						for (KeyVersion kv: batch) {
+							if (kv.getKey().equals(key)) {
+								versionId = kv.getVersion();
+								matches++;
+							}
+						}
+						if (matches != 1) versionId = null;
+					}
+					failed.add(deleteId(key, versionId));
+					result.getErrors().add(new S3DeleteResult.Failure(key, versionId, de.getCode(), de.getMessage()));
+				}
+			}
+			for (KeyVersion kv: batch) {
+				if (!failed.contains(deleteId(kv.getKey(), kv.getVersion()))) result.getDeleted().add(kv);
+			}
+		}
+		if (log != null) log.debug("S3", "sent " + requests + " DeleteObjects requests for " + all.size() + " objects in bucket [" + bucketName + "]");
+		return requests;
 	}
 
 	/**
@@ -1965,36 +2036,7 @@ public class S3 {
 
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
-			for (int from = 0; from < all.size(); from += DELETE_BATCH_SIZE) {
-				List<KeyVersion> batch = all.subList(from, Math.min(from + DELETE_BATCH_SIZE, all.size()));
-				Set<String> failed = new HashSet<>();
-				try {
-					// quiet: the response only contains the errors
-					client.deleteObjects(new DeleteObjectsRequest(bucketName).withKeys(new ArrayList<>(batch)).withQuiet(true));
-				}
-				catch (MultiObjectDeleteException mode) {
-					for (DeleteError de: mode.getErrors()) {
-						String key = improveObjectName(de.getKey());
-						String versionId = Util.isEmpty(de.getVersionId(), true) ? null : de.getVersionId();
-						// not every server reports the version id, if only one version of the key was requested we know it
-						if (versionId == null) {
-							int matches = 0;
-							for (KeyVersion kv: batch) {
-								if (kv.getKey().equals(key)) {
-									versionId = kv.getVersion();
-									matches++;
-								}
-							}
-							if (matches != 1) versionId = null;
-						}
-						failed.add(deleteId(key, versionId));
-						result.getErrors().add(new S3DeleteResult.Failure(key, versionId, de.getCode(), de.getMessage()));
-					}
-				}
-				for (KeyVersion kv: batch) {
-					if (!failed.contains(deleteId(kv.getKey(), kv.getVersion()))) result.getDeleted().add(kv);
-				}
-			}
+			deleteBatches(client, bucketName, all, result);
 			if (log != null) log.debug("S3", "deleted " + result.getDeleted().size() + " of " + all.size() + " objects in bucket [" + bucketName + "]");
 		}
 		catch (AmazonServiceException se) {
