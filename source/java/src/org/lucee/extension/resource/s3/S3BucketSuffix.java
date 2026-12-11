@@ -29,8 +29,17 @@ import lucee.loader.util.Util;
  */
 public final class S3BucketSuffix {
 
+	/** a mapping is configured but no region is known: the unmapped name is used silently */
+	public static final int MISSING_REGION_IGNORE = 0;
+	/** a mapping is configured but no region is known: log a warning, the unmapped name is used */
+	public static final int MISSING_REGION_WARN = 1;
+	/** a mapping is configured but no region is known: throw an exception */
+	public static final int MISSING_REGION_ERROR = 2;
+	public static final int MISSING_REGION_DEFAULT = MISSING_REGION_WARN;
+	private static final String[] MISSING_REGION_NAMES = { "ignore", "warn", "error" };
+
 	public static final S3BucketSuffix EMPTY = new S3BucketSuffix(Collections.<String, String>emptyMap(), Collections.<String>emptySet(), Collections.<String, String>emptyMap(),
-			Collections.<String>emptySet(), null);
+			Collections.<String>emptySet(), null, MISSING_REGION_DEFAULT);
 
 	private static final Pattern VALID_SUFFIX = Pattern.compile("[a-z0-9.\\-]+");
 	// a bucket name starts with a letter or a digit
@@ -49,13 +58,16 @@ public final class S3BucketSuffix {
 	private final Set<String> prefixExclude;
 	/** the region used for calls that do not name a region themselves, can be null */
 	private final String region;
+	/** what happens when a bucket would be mapped but no region is known (MISSING_REGION_*) */
+	private final int missingRegion;
 
-	private S3BucketSuffix(Map<String, String> suffixes, Set<String> exclude, Map<String, String> prefixes, Set<String> prefixExclude, String region) {
+	private S3BucketSuffix(Map<String, String> suffixes, Set<String> exclude, Map<String, String> prefixes, Set<String> prefixExclude, String region, int missingRegion) {
 		this.suffixes = suffixes;
 		this.exclude = exclude;
 		this.prefixes = prefixes;
 		this.prefixExclude = prefixExclude;
 		this.region = region;
+		this.missingRegion = missingRegion;
 	}
 
 	/**
@@ -78,10 +90,20 @@ public final class S3BucketSuffix {
 	 * @param region the region used when the call itself does not name a region, can be null
 	 */
 	public static S3BucketSuffix create(Map<String, String> prefixes, Set<String> prefixExclude, Map<String, String> suffixes, Set<String> exclude, String region) throws S3Exception {
+		return create(prefixes, prefixExclude, suffixes, exclude, region, MISSING_REGION_DEFAULT);
+	}
+
+	/**
+	 * @param missingRegion what happens when a bucket would be mapped but no region is known, one of
+	 *            the MISSING_REGION_* constants
+	 */
+	public static S3BucketSuffix create(Map<String, String> prefixes, Set<String> prefixExclude, Map<String, String> suffixes, Set<String> exclude, String region,
+			int missingRegion) throws S3Exception {
 		Map<String, String> pfx = toRegionMap(prefixes, true);
 		Map<String, String> sfx = toRegionMap(suffixes, false);
 		if (pfx.isEmpty() && sfx.isEmpty()) return EMPTY;
-		return new S3BucketSuffix(Collections.unmodifiableMap(sfx), toNameSet(exclude), Collections.unmodifiableMap(pfx), toNameSet(prefixExclude), normalizeRegion(region));
+		return new S3BucketSuffix(Collections.unmodifiableMap(sfx), toNameSet(exclude), Collections.unmodifiableMap(pfx), toNameSet(prefixExclude), normalizeRegion(region),
+				missingRegion);
 	}
 
 	private static Map<String, String> toRegionMap(Map<String, String> in, boolean prefix) throws S3Exception {
@@ -115,7 +137,62 @@ public final class S3BucketSuffix {
 	 */
 	public S3BucketSuffix withRegion(String region) {
 		if (isEmpty()) return this;
-		return new S3BucketSuffix(suffixes, exclude, prefixes, prefixExclude, normalizeRegion(region));
+		return new S3BucketSuffix(suffixes, exclude, prefixes, prefixExclude, normalizeRegion(region), missingRegion);
+	}
+
+	/** what happens when a bucket would be mapped but no region is known (MISSING_REGION_*) */
+	public int getMissingRegion() {
+		return missingRegion;
+	}
+
+	/**
+	 * true when a mapping is configured, the call names no region, no region is configured and the
+	 * bucket is not excluded from every configured mapping, in this case the unmapped name is used
+	 *
+	 * @param logicalBucket the bucket name used in the code
+	 * @param explicitRegion the region the call explicitly asked for, can be null
+	 */
+	public boolean isRegionMissing(String logicalBucket, String explicitRegion) {
+		if (isEmpty() || region != null || !Util.isEmpty(explicitRegion, true) || Util.isEmpty(logicalBucket)) return false;
+		return (!prefixes.isEmpty() && !isExcludedFromPrefix(logicalBucket)) || (!suffixes.isEmpty() && !isExcluded(logicalBucket));
+	}
+
+	/** the text of the warning / exception for a bucket without a region */
+	public static String missingRegionMessage(String logicalBucket) {
+		return "bucket name prefix/suffix mapping is configured but no region resolved for bucket [" + logicalBucket
+				+ "]; the unmapped name is used. Set defaultLocation (LUCEE_S3_REGION) or pass location.";
+	}
+
+	/**
+	 * the setting bucketMappingMissingRegion
+	 *
+	 * @param value ignore, warn or error (case insensitive)
+	 * @param source name of the setting for the exception
+	 * @return one of the MISSING_REGION_* constants
+	 * @throws S3Exception for any other value
+	 */
+	public static int toMissingRegion(String value, String source) throws S3Exception {
+		String v = value == null ? "" : value.trim().toLowerCase(Locale.ENGLISH);
+		for (int i = 0; i < MISSING_REGION_NAMES.length; i++) {
+			if (MISSING_REGION_NAMES[i].equals(v)) return i;
+		}
+		throw new S3Exception("invalid value [" + value + "] for [" + source + "], valid values are [ignore, warn, error]");
+	}
+
+	public static String toMissingRegionName(int missingRegion) {
+		return missingRegion >= 0 && missingRegion < MISSING_REGION_NAMES.length ? MISSING_REGION_NAMES[missingRegion] : MISSING_REGION_NAMES[MISSING_REGION_DEFAULT];
+	}
+
+	/**
+	 * the setting from the environment variable LUCEE_S3_BUCKETMAPPINGMISSINGREGION / system property
+	 * lucee.s3.bucketmappingmissingregion
+	 *
+	 * @return null if not set
+	 */
+	public static Integer missingRegionFromEnv() throws S3Exception {
+		String str = S3Util.getSystemPropOrEnvVar("lucee.s3.bucketmappingmissingregion", null);
+		if (str == null || Util.isEmpty(str, true)) return null;
+		return toMissingRegion(str, "lucee.s3.bucketmappingmissingregion");
 	}
 
 	/** true when no region has a prefix or a suffix, in this case nothing is touched */
@@ -279,6 +356,8 @@ public final class S3BucketSuffix {
 		// suffixes only is the same as before the prefixes existed
 		if (!prefixes.isEmpty()) sb.append("prefixes:").append(prefixes).append(";prefixExclude:").append(prefixExclude).append(";");
 		sb.append("suffixRegion:").append(region);
+		// only when not the default, so the key of an existing configuration stays the same
+		if (missingRegion != MISSING_REGION_DEFAULT) sb.append(";missingRegion:").append(toMissingRegionName(missingRegion));
 		return sb.toString();
 	}
 
