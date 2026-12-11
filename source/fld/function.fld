@@ -2176,6 +2176,76 @@
 			<type>query</type>
 		</return>
 	</function>
+	<function>
+		<name>S3GeneratePostPolicy</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3GeneratePostPolicy</class>
+		<description>Builds and signs (AWS Signature Version 4) a POST policy, so a browser can upload a file directly to S3 with an HTML form. Returns a struct with url (the form action), fields (the form fields in the order S3 needs: key first; add the file as the last form element "file") and expiration. Only a POST policy can limit the size of an upload (contentLengthRange). The form must send the exact values of the returned fields, otherwise S3 rejects the upload (403).</description>
+		<argument>
+			<name>bucketNameOrPath</name>
+			<alias>bucket,bucketName,path</alias>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the bucket (as used in the code, a bucket name prefix/suffix of the region is added) or a virtual filesystem path (example "s3://mybucket/uploads/a.png").</description>
+	    </argument>
+		<argument>
+			<name>objectName</name>
+			<alias>object,key</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The exact key of the uploaded object. Either objectName or keyPrefix is required.</description>
+	    </argument>
+		<argument>
+			<name>keyPrefix</name>
+			<alias>prefix</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The key must start with this prefix, the browser sets the file name: the key field is "prefix${filename}". Either objectName or keyPrefix is required.</description>
+	    </argument>
+		<argument>
+			<name>expireDate</name>
+			<alias>expire,expiration</alias>
+			<type>datetime</type>
+			<required>No</required>
+			<description>Expiration of the policy, default now + 1 hour, at most 7 days. With temporary credentials (instance or task role, AWS_SESSION_TOKEN) the form stops working when the session expires, independent of this date.</description>
+	    </argument>
+		<argument>
+			<name>conditions</name>
+			<type>struct</type>
+			<required>No</required>
+			<description>Conditions of the upload (all optional, unknown keys throw): acl (canned ACL), contentType (exact value or {startsWith: "image/"}), contentLengthRange ([min, max] in bytes), metadata (struct name: exact value or {startsWith: "..."}, x-amz-meta- is added), storageClass, successActionStatus (200, 201 or 204), successActionRedirect (absolute http(s) URL). Exact values are returned as form fields, startsWith values are set by the form.</description>
+	    </argument>
+		<argument>
+			<name>accessKeyId</name>
+			<alias>accessKey,awsAccessKeyId,awsAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 accessKeyId, if not defined it checks the system property/environment variable for [lucee.s3.accesskeyid], then the AWS default credentials chain.</description>
+	    </argument>
+		<argument>
+			<name>secretAccessKey</name>
+			<alias>secretkey,awsSecretkey,awsSecretAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 secretAccessKey, if not defined it checks the system property/environment variable for [lucee.s3.secretaccesskey]. It is only used to sign, it is never returned.</description>
+	    </argument>
+		<argument>
+			<name>host</name>
+			<alias>provider,server</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The hostname of the S3-compatible provider. If not set, Amazon AWS (s3.amazonaws.com) is used by default.</description>
+	    </argument>
+		<argument>
+			<name>timeout</name>
+			<type>number</type>
+			<required>No</required>
+			<default>10000</default>
+			<description>Lifetime of the cached data the call may use in ms.</description>
+	    </argument>
+		<return>
+			<type>struct</type>
+		</return>
+	</function>
 		<!-- S3GenerateURI -->
 	<function>
 		<name>S3GenerateURI</name>

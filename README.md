@@ -216,6 +216,56 @@ With temporary credentials (instance or task role, `AWS_SESSION_TOKEN`) the part
 
 An upload that is never completed or aborted keeps its parts on S3. Abort uploads you no longer need, list them with `s3ListMultipartUploads`, and add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` (for example after 7 days) as a safety net.
 
+### Browser Form Uploads (POST Policy)
+
+`s3GeneratePostPolicy()` signs a POST policy, so a browser uploads a file directly to S3 with a plain HTML form. Unlike a presigned PUT URL, a POST policy can limit the size of the upload and let the browser pick the file name under a fixed prefix.
+
+```javascript
+policy = s3GeneratePostPolicy(
+	bucket = "my-bucket",
+	keyPrefix = "uploads/#session.userId#/",          // or objectName="uploads/avatar.png" for an exact key
+	expireDate = dateAdd("n", 30, now()),               // default 1 hour, at most 7 days
+	conditions = {
+		contentType: { startsWith: "image/" },          // or an exact value like "image/png"
+		contentLengthRange: [ 1, 5 * 1024 * 1024 ],     // bytes
+		metadata: { owner: session.userId },            // sent as x-amz-meta-owner
+		acl: "private",
+		successActionStatus: 201                        // 200, 201 or 204 (default 204), or successActionRedirect: "https://..."
+	}
+);
+// policy.url = the form action, policy.fields = the form fields (key first), policy.expiration
+```
+
+```html
+<cfoutput>
+<form action="#policy.url#" method="post" enctype="multipart/form-data">
+	<cfloop collection="#policy.fields#" item="name">
+		<input type="hidden" name="#encodeForHTMLAttribute(name)#" value="#encodeForHTMLAttribute(policy.fields[name])#">
+	</cfloop>
+	<input type="hidden" name="Content-Type" value="image/png"><!--- the form sets values constrained by startsWith --->
+	<input type="file" name="file"><!--- the file must be the last field --->
+	<button>Upload</button>
+</form>
+</cfoutput>
+```
+
+The same with JavaScript (`FormData`), with the fields serialized to the page as JSON:
+
+```javascript
+const data = new FormData();
+for (const [name, value] of Object.entries(policy.fields)) data.append(name, value); // key first
+data.append("Content-Type", file.type);
+data.append("file", file); // last
+const rsp = await fetch(policy.url, { method: "POST", body: data }); // the bucket CORS configuration must allow the page origin
+```
+
+Notes:
+
+* The form must send every returned field with exactly that value, and only the extra fields allowed by `startsWith` conditions; otherwise S3 rejects the upload with 403 (`AccessDenied`). A file outside `contentLengthRange` fails with `EntityTooSmall` / `EntityTooLarge`.
+* The bucket prefix/suffix of the region is added to the bucket name (url and policy), and the credential scope uses the region of the bucket (configured region, the cached bucket region, or a lookup).
+* With temporary credentials (instance or task role, `AWS_SESSION_TOKEN`) the fields contain `x-amz-security-token`, and the form stops working when that session expires, independent of `expireDate`. Generate the policy when the page is rendered.
+* The secret key is only used to sign; it is never part of the result.
+
 ## Bucket Name Suffix per Region (DR failover)
 
 Cross-region replication (CRR) needs two buckets with different names, because bucket names are global. With a bucket suffix per region your code keeps using **one logical bucket name** and the extension adds the suffix of the effective region in one central place, right before the request is sent. Switching the region (for example to fail over to a replica region) then switches to the replica bucket, without touching the code.

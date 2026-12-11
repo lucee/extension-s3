@@ -82,6 +82,8 @@ public class AmazonS3Client implements AmazonS3 {
 
 	private Boolean pathStyleAccess;
 	private Boolean ssl;
+	// LDEV-7142: one provider per client, the SDK caches and refreshes the credentials of the chain
+	private volatile AWSCredentialsProvider credentialsProvider;
 	private S3HttpPoolSettings httpPool;
 
 	public static AmazonS3Client get(String accessKeyId, String secretAccessKey, String host, org.lucee.extension.resource.s3.region.RegionFactory.Region region, long liveTimeout,
@@ -128,13 +130,7 @@ public class AmazonS3Client implements AmazonS3 {
 
 	public AmazonS3 create() throws S3Exception {
 		AmazonS3ClientBuilder builder = AmazonS3ClientBuilder.standard();
-		if (S3Util.hasExplicitCredentials(accessKeyId, secretAccessKey)) {
-			builder.withCredentials(new AWSStaticCredentialsProvider(new BasicAWSCredentials(accessKeyId, secretAccessKey)));
-		}
-		else {
-			// LDEV-7042: EC2 instance role, ECS task role, env vars, system properties, ~/.aws profile
-			builder.withCredentials(new DefaultChainCredentialsProvider());
-		}
+		builder.withCredentials(credentialsProvider());
 
 		ClientConfiguration config = new ClientConfiguration();
 		httpPool.apply(config);
@@ -173,6 +169,30 @@ public class AmazonS3Client implements AmazonS3 {
 
 		builder.withRequestHandlers(new S3HttpPoolMonitor(httpPool, log, (S3Util.hasExplicitCredentials(accessKeyId, secretAccessKey) ? accessKeyId : "default-chain") + ":...@" + host));
 		return builder.build();
+	}
+
+	private AWSCredentialsProvider credentialsProvider() {
+		AWSCredentialsProvider p = credentialsProvider;
+		if (p == null) {
+			if (S3Util.hasExplicitCredentials(accessKeyId, secretAccessKey)) {
+				p = new AWSStaticCredentialsProvider(new BasicAWSCredentials(accessKeyId, secretAccessKey));
+			}
+			else {
+				// LDEV-7042: EC2 instance role, ECS task role, env vars, system properties, ~/.aws profile
+				p = new DefaultChainCredentialsProvider();
+			}
+			credentialsProvider = p;
+		}
+		return p;
+	}
+
+	/**
+	 * LDEV-7142: the credentials the client signs with (explicit keys or the default chain). Call it
+	 * for every use and do not keep the result: the SDK refreshes temporary credentials (instance or
+	 * task role) before they expire.
+	 */
+	public AWSCredentials getCredentials() {
+		return credentialsProvider().getCredentials();
 	}
 
 	/**
