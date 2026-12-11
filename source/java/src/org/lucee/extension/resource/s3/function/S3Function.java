@@ -402,6 +402,8 @@ public abstract class S3Function extends BIF {
 	 * Handles the arguments every function has after its own arguments: cacheTimeout (ms, lifetime of
 	 * the cache for this call, 0 = no cache), cache (false = no cache) and requestTimeout (ms, maximum
 	 * time of one request to S3 including retries). They are valid for the current call only.
+	 * Named arguments that are not passed get the default of the function definition (cacheTimeout -1,
+	 * cache true, requestTimeout 0), so these values must mean "not set".
 	 */
 	@Override
 	public Object invoke(PageContext pc, Object[] args) throws PageException {
@@ -414,7 +416,8 @@ public abstract class S3Function extends BIF {
 		Long cacheTimeout = null;
 		if (args.length > count && !isEmpty(args[count])) {
 			double d = cast.toDoubleValue(args[count]);
-			cacheTimeout = d > 0 ? (long) d : 0L;
+			// negative (the default -1 of the function definition) means not set
+			if (d >= 0) cacheTimeout = (long) d;
 		}
 		if (cacheTimeout == null && args.length > count + 1 && !isEmpty(args[count + 1]) && !cast.toBooleanValue(args[count + 1])) cacheTimeout = 0L;
 		long requestTimeout = 0;
