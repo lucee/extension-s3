@@ -145,6 +145,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				}, "only be used together" );
 				expectError( function() {
 					partURL( obj, "abc", 0 );
+				}, "partNumber" );
+				expectError( function() {
+					partURL( obj, "abc", -1 );
 				}, "between 1 and 10000" );
 				expectError( function() {
 					partURL( obj, "abc", 10001 );

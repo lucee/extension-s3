@@ -1837,7 +1837,8 @@
 			<name>partNumber</name>
 			<type>numeric</type>
 			<required>No</required>
-			<description>Number of the part (1 - 10000) to upload with the URL, only together with uploadId.</description>
+			<default>0</default>
+			<description>Number of the part (1 - 10000) to upload with the URL, only together with uploadId. 0 (default) means not set.</description>
 	    </argument>
 		<return>
 			<type>string</type>
@@ -1906,6 +1907,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
+			<default>10000</default>
 			<description>Lifetime of the cached data the call may use in ms.</description>
 	    </argument>
 		<argument>
@@ -1985,6 +1987,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
+			<default>10000</default>
 			<description>Lifetime of the cached data the call may use in ms.</description>
 	    </argument>
 		<return>
@@ -2040,6 +2043,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
+			<default>10000</default>
 			<description>Lifetime of the cached data the call may use in ms.</description>
 	    </argument>
 		<argument>
@@ -2095,6 +2099,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
+			<default>10000</default>
 			<description>Lifetime of the cached data the call may use in ms.</description>
 	    </argument>
 		<argument>
@@ -2157,6 +2162,7 @@
 			<name>timeout</name>
 			<type>number</type>
 			<required>No</required>
+			<default>10000</default>
 			<description>Lifetime of the cached data the call may use in ms.</description>
 	    </argument>
 		<argument>

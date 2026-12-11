@@ -50,7 +50,9 @@ public class S3GeneratePresignedURL extends S3Function {
 		Object acl = args.length > 21 && !isEmpty(args[21]) ? args[21] : null;
 		// LDEV-7143: presigned URL of a part of a multipart upload
 		String uploadId = args.length > 22 && !isEmpty(args[22]) ? cast.toString(args[22]) : null;
-		Integer partNumber = args.length > 23 && !isEmpty(args[23]) ? Integer.valueOf(cast.toIntValue(args[23])) : null;
+		// 0 (the default of the function definition) means not set
+		int nr = args.length > 23 && !isEmpty(args[23]) ? cast.toIntValue(args[23]) : 0;
+		Integer partNumber = nr == 0 ? null : Integer.valueOf(nr);
 
 		// for backward compatibility, when host was not existing
 		if (eng.getDecisionUtil().isNumber(host)) {

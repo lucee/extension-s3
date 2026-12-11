@@ -973,7 +973,7 @@ public class S3 {
 		// LDEV-7143: the presigned URL of a part of a multipart upload
 		if (Util.isEmpty(uploadId, true)) uploadId = null;
 		if (uploadId != null || partNumber != null) {
-			if (uploadId == null || partNumber == null) throw new S3Exception("the arguments uploadId and partNumber can only be used together");
+			if (uploadId == null || partNumber == null) throw new S3Exception("the arguments uploadId and partNumber (1 - 10000) can only be used together");
 			if (partNumber.intValue() < 1 || partNumber.intValue() > 10000) throw new S3Exception("invalid partNumber [" + partNumber + "], it must be between 1 and 10000");
 			if (!Util.isEmpty(httpMethod, true) && !"PUT".equalsIgnoreCase(httpMethod.trim()))
 				throw new S3Exception("invalid http method [" + httpMethod + "] for the part of a multipart upload, it must be PUT");
