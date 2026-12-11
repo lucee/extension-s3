@@ -46,8 +46,12 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			it( title="a PUT with a changed or missing signed header is rejected", body=function() {
 				var obj = CustomS3::key( ctx, "rejected.txt" );
 				var signedUrl = presign( obj, { "x-amz-meta-owner": "42" } );
-				expect( put( signedUrl, "hello", { "x-amz-meta-owner": "43" } ).status_code ).toBe( 403 );
-				expect( put( signedUrl, "hello", {} ).status_code ).toBe( 403 );
+				// AWS answers 403 (SignatureDoesNotMatch), some servers 400 for a missing signed header
+				for ( var h in [ { "x-amz-meta-owner": "43" }, {} ] ) {
+					var status = put( signedUrl, "hello", h ).status_code;
+					expect( status ).toBeGTE( 400, serializeJSON( h ) );
+					expect( status ).toBeLT( 500, serializeJSON( h ) );
+				}
 				expect( s3Exists( bucketName=ctx.bucket, objectName=obj ) ).toBeFalse();
 			});
 
