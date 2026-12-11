@@ -92,6 +92,7 @@ import com.amazonaws.services.s3.model.VersionListing;
 
 import lucee.commons.io.log.Log;
 import lucee.commons.io.res.Resource;
+import com.amazonaws.AmazonClientException;
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
 import lucee.loader.util.Util;
@@ -1378,6 +1379,12 @@ public class S3 {
 		catch (S3Exception e) {
 			info = null;
 			error = e;
+		}
+		catch (AmazonClientException ace) {
+			// the host can not be reached (unknown host, timeout, ...)
+			info = null;
+			error = new S3Exception(ace.getMessage());
+			error.initCause(ace);
 		}
 		if (info != null) return toString(info.getRegion());
 
