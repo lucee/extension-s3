@@ -350,6 +350,13 @@
 			<default>10000</default>
 			<description>timeout for this execution</description>
 	    </argument>
+		<argument>
+			<name>acl</name>
+			<type>boolean</type>
+			<required>No</required>
+			<default>true</default>
+			<description>If true (default) the result contains the ACL (acl), the owner (owner, ownerName, ownerId) and the region of the bucket; this needs the permissions s3:ListBucket, s3:GetBucketLocation, s3:GetObject and s3:GetObjectAcl. If false only one HEAD request is sent (no listing, no ACL lookup, no GetBucketLocation when a region is configured), so the call only needs s3:GetObject; the keys acl, owner, ownerName, ownerId, ownerNd and region are then not in the result, and a "directory" (a key prefix without an object) is reported as not found. In both modes the result has the flat keys of the response headers, metadata (user metadata), headers (all response headers with their original names, including x-amz-expiration, x-amz-restore and the server side encryption headers) and, when S3 sent them, expirationTime, expirationTimeRuleId, ongoingRestore, restoreExpirationTime and bucketKeyEnabled.</description>
+	    </argument>
 		<return>
 			<type>struct</type>
 		</return>

@@ -105,7 +105,7 @@ component {
 	// ---- the extension has no function to change the versioning of a bucket, so the (few) requests
 	// needed for the tests are sent signed (AWS Signature Version 4) with cfhttp
 
-	static struct function signedRequest( required struct ctx, required string method, required string path, string query="", string body="" ) {
+	static struct function signedRequest( required struct ctx, required string method, required string path, string query="", string body="", struct headers={} ) {
 		var cred = ctx.cred;
 		var local_ = reFindNoCase( "^(localhost|127\.0\.0\.1)(:|$)", cred.HOST ) > 0;
 		var host = reReplaceNoCase( cred.HOST, "^https?://", "" );
@@ -138,6 +138,8 @@ component {
 			httpparam type="header" name="x-amz-date" value=amzDate;
 			httpparam type="header" name="x-amz-content-sha256" value=payloadHash;
 			httpparam type="header" name="Authorization" value=auth;
+			// unsigned extra headers, for example Content-MD5
+			for ( var h in arguments.headers ) httpparam type="header" name=h value=arguments.headers[ h ];
 			if ( len( body ) ) httpparam type="body" value=body;
 		}
 		return rsp;

@@ -36,7 +36,7 @@ public class S3GetMetaData extends S3Function {
 	public Object invoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
-		if (args.length > 6 || args.length < 1) throw eng.getExceptionUtil().createFunctionException(pc, "S3GetMetaData", 1, 6, args.length);
+		if (args.length > 7 || args.length < 1) throw eng.getExceptionUtil().createFunctionException(pc, "S3GetMetaData", 1, 7, args.length);
 
 		// required
 		String bucketName = cast.toString(args[0]);
@@ -47,6 +47,7 @@ public class S3GetMetaData extends S3Function {
 		String secretAccessKey = args.length > 3 && args[3] != null ? cast.toString(args[3]) : null;
 		String host = args.length > 4 && args[4] != null ? cast.toString(args[4]) : null;
 		double timeout = args.length > 5 && !isEmpty(args[5]) ? cast.toDoubleValue(args[5]) : 0;
+		boolean acl = args.length > 6 && !isEmpty(args[6]) ? cast.toBooleanValue(args[6]) : true;
 
 		PropsAndEndpoint pae = extractFromPath(eng, bucketName, objectName, accessKeyId, secretAccessKey, host);
 		/*
@@ -62,6 +63,7 @@ public class S3GetMetaData extends S3Function {
 		try {
 			// create S3 Instance
 			S3 s3 = S3.getInstance(props, toTimeout(timeout), pc.getConfig());
+			if (!acl) return s3.getMetaDataLean(pae.bucketName, pae.objectName);
 			return s3.getMetaData(pae.bucketName, pae.objectName);
 		}
 		catch (Exception e) {

@@ -163,6 +163,8 @@ s3delete(bucketName="my-bucket", objectName=keys, throwOnError=true); // throws 
 
 // metadata / ACL
 meta = s3getMetaData("my-bucket", "hello.txt");
+meta = s3getMetaData(bucket="my-bucket", object="hello.txt", acl=false); // one HEAD request, only needs s3:GetObject (no acl, owner or region keys)
+// meta.headers has all response headers (x-amz-expiration, x-amz-restore, x-amz-server-side-encryption, ...), meta.metadata the user metadata
 s3setMetaData("my-bucket", "hello.txt", { "x-custom-tag": "value" });
 s3setMetaData(bucketName="my-bucket", objectName="hello.txt", metadata={ "other-tag": "v" }, merge=true); // keeps the existing user metadata and adds/overwrites the given keys (default: replace)
 acl  = s3getACL("my-bucket", "hello.txt");

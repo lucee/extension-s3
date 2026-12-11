@@ -208,35 +208,8 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 
 		ObjectMetadata omd = s3.getObjectMetadataRaw(getBucketName(), getObjectName());
 
-		// raw
-		{
-			Map<String, Object> rmd = omd.getRawMetadata();
-			Iterator<Entry<String, Object>> it = rmd.entrySet().iterator();
-			Entry<String, Object> e;
-			String name;
-			while (it.hasNext()) {
-				e = it.next();
-				name = Util.replace(e.getKey(), "-", "", true);
-				name = Character.toLowerCase(name.charAt(0)) + (name.length() > 1 ? name.substring(1) : "");
-				data.setEL(name, e.getValue());
-			}
-		}
-
-		// user
-		{
-			Map<String, String> umd = omd.getUserMetadata();
-			Iterator<Entry<String, String>> it = umd.entrySet().iterator();
-			Entry<String, String> e;
-			String name;
-			Cast cast = CFMLEngineFactory.getInstance().getCastUtil();
-			while (it.hasNext()) {
-				e = it.next();
-				name = Util.replace(e.getKey(), "-", "", true);
-				name = Character.toLowerCase(name.charAt(0)) + (name.length() > 1 ? name.substring(1) : "");
-				// a user metadata entry must not replace one of the fields of the extension (size, owner, exists, ...)
-				if (!data.containsKey(cast.toKey(name))) data.setEL(name, e.getValue());
-			}
-		}
+		// flat keys (raw headers, typed headers, user metadata)
+		MetaDataStructs.addFlat(data, omd);
 
 		Array acl = s3.getAccessControlListRaw(getBucketName(), getObjectName());
 		if (acl != null) data.setEL("acl", acl);
