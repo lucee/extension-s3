@@ -212,6 +212,8 @@ parts   = s3ListParts(bucket="my-bucket", objectName="videos/big.mp4", uploadId=
 
 `s3CreateMultipartUpload` also takes `acl`, `metadata`, `headers` (Cache-Control, Content-Disposition, ...) and `storageClass`; they are set when the upload starts, not on the parts.
 
+With temporary credentials (instance or task role, `AWS_SESSION_TOKEN`) the part URLs carry the session token and stop working when that session expires, independent of `expire`; create the part URLs shortly before they are used. All functions of one upload must address the same bucket and region (same `location`).
+
 An upload that is never completed or aborted keeps its parts on S3. Abort uploads you no longer need, list them with `s3ListMultipartUploads`, and add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` (for example after 7 days) as a safety net.
 
 ## Bucket Name Suffix per Region (DR failover)
