@@ -23,7 +23,7 @@ public class S3Exists extends S3Function {
 		}
 		try {
 			// create S3 Instance
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 
 			if (Util.isEmpty(objectName)) return s3.exists(bucketName);
 			return s3.exists(bucketName, objectName);
@@ -34,7 +34,12 @@ public class S3Exists extends S3Function {
 	}
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 6;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Cast cast = engine.getCastUtil();
 

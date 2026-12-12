@@ -15,7 +15,12 @@ public class S3CreateBucket extends S3Function {
 	private static final long serialVersionUID = -4199099330518505504L;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 7;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
 		if (args.length > 9 || args.length < 3) throw eng.getExceptionUtil().createFunctionException(pc, "S3CreateBucket", 3, 9, args.length);
@@ -35,7 +40,7 @@ public class S3CreateBucket extends S3Function {
 		Object acl = null;
 		try {
 			acl = objACL != null ? AccessControlListUtil.toAccessControlList(objACL) : null;
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			s3.createDirectory(bucketName, acl, location);
 		}
 		catch (Exception e) {

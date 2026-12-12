@@ -32,7 +32,12 @@ public class S3GetACL extends S3Function {
 	private static final long serialVersionUID = 444601125918704206L;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 6;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
 		if (args.length > 6 || args.length < 1) throw eng.getExceptionUtil().createFunctionException(pc, "S3GetACL", 1, 6, args.length);
@@ -51,7 +56,7 @@ public class S3GetACL extends S3Function {
 
 		try {
 			// create S3 Instance
-			S3 s3 = S3.getInstance(pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			return s3.getAccessControlList(pae.bucketName, pae.objectName);
 		}
 		catch (Exception e) {

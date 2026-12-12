@@ -23,6 +23,44 @@ public class S3Util {
 	private static Method pcGetLogNames;
 	private static Method configGetLogNames;
 
+	// maximum time (ms) of one request to S3 for the current call, see S3HttpPoolMonitor.beforeExecution
+	private static final ThreadLocal<Long> REQUEST_TIMEOUT = new ThreadLocal<Long>();
+
+	/**
+	 * @return the request timeout (ms) of the current call or null if there is none
+	 */
+	public static Long getRequestTimeout() {
+		return REQUEST_TIMEOUT.get();
+	}
+
+	/**
+	 * sets the request timeout (ms) for the current thread, null or a value of 0 or less removes it
+	 */
+	public static void setRequestTimeout(Long ms) {
+		if (ms == null || ms.longValue() <= 0) REQUEST_TIMEOUT.remove();
+		else REQUEST_TIMEOUT.set(ms);
+	}
+
+	/**
+	 * true if the throwable (or one of its causes) is a request or client execution timeout of the AWS
+	 * SDK
+	 */
+	public static boolean isRequestTimeout(Throwable t) {
+		int depth = 0;
+		while (t != null && depth++ < 20) {
+			if (t instanceof com.amazonaws.http.timers.client.ClientExecutionTimeoutException) return true;
+			String name = t.getClass().getName();
+			if (name.equals("com.amazonaws.http.timers.request.HttpRequestTimeoutException") || name.endsWith(".ClientExecutionTimeoutException")) return true;
+			String msg = t.getMessage();
+			if (msg != null && (msg.contains("did not complete before the request timeout configuration")
+					|| msg.contains("Client execution did not complete before the specified timeout configuration")))
+				return true;
+			if (t.getCause() == t) break;
+			t = t.getCause();
+		}
+		return false;
+	}
+
 	public static String getSystemPropOrEnvVar(String name, String defaultValue) {
 		// env
 		String value = System.getenv(name);

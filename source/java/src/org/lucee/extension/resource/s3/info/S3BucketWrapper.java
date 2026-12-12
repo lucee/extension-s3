@@ -13,12 +13,12 @@ import lucee.runtime.type.Struct;
 public class S3BucketWrapper extends S3InfoSupport {
 
 	private Bucket bucket;
-	private long validUntil;
+	private long cachedAt;
 
-	public S3BucketWrapper(S3 s3, Bucket bucket, long validUntil, Log log) {
+	public S3BucketWrapper(S3 s3, Bucket bucket, long cachedAt, Log log) {
 		super(s3, log);
 		this.bucket = bucket;
-		this.validUntil = validUntil;
+		this.cachedAt = cachedAt;
 	}
 
 	@Override
@@ -62,8 +62,8 @@ public class S3BucketWrapper extends S3InfoSupport {
 	}
 
 	@Override
-	public long validUntil() {
-		return validUntil;
+	public long cachedAt() {
+		return cachedAt;
 	}
 
 	public Bucket getBucket() {
@@ -88,7 +88,7 @@ public class S3BucketWrapper extends S3InfoSupport {
 	@Override
 	public String toString() {
 
-		return bucket + ":" + validUntil;
+		return bucket + ":" + cachedAt;
 	}
 
 	@Override

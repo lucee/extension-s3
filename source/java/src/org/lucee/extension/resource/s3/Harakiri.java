@@ -48,7 +48,7 @@ public class Harakiri {
 					long now = System.currentTimeMillis();
 					try {
 						for (Map.Entry<String, S3Info> e: cache.exists.entrySet()) {
-							if (e.getValue().validUntil() < now) {
+							if (e.getValue().cachedAt() + cache.getMaxLifetime() < now) {
 								if (log != null) log.debug("S3", "S3 cache observer: remove object " + e.getKey() + " from cache");
 								cache.exists.remove(e.getKey());
 

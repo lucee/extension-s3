@@ -44,7 +44,7 @@ public class S3Move extends S3Function {
 
 		try {
 			// create S3 Instance
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			s3.moveObject(srcBucketName, srcObjectName, trgBucketName, trgObjectName, acl, location, opts);
 		}
 		catch (Exception e) {
@@ -54,7 +54,12 @@ public class S3Move extends S3Function {
 	}
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 14;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Cast cast = engine.getCastUtil();
 

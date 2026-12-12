@@ -190,7 +190,8 @@ public class S3 {
 						}
 					}
 
-					String keyCache = S3Util.credentialsCacheKey(props.getAccessKeyId(), props.getSecretAccessKey()) + ":" + props.getHostWithoutRegion() + ":" + cache;
+					// one cache per credentials and host, independent of the lifetime: a write flushes the entries for every lifetime
+					String keyCache = S3Util.credentialsCacheKey(props.getAccessKeyId(), props.getSecretAccessKey()) + ":" + props.getHostWithoutRegion();
 					S3Cache c = caches.get(keyCache);
 					if (c == null) {
 						synchronized (caches) {
@@ -267,6 +268,7 @@ public class S3 {
 		this.host = host;
 		this.cacheTimeout = cacheTimeout;
 		this.liveTimeout = liveTimeout;
+		cache.registerLifetime(cacheTimeout);
 		this.pathStyleAccess = pathStyleAccess;
 		this.ssl = ssl;
 		this.httpPool = httpPool == null ? S3HttpPoolSettings.fromEnv() : httpPool;
@@ -702,8 +704,14 @@ public class S3 {
 		throw ase;
 	}
 
-	private long validUntil() {
-		return System.currentTimeMillis() + cacheTimeout;
+	/**
+	 * a cache entry stores the time it was loaded (cachedAt), the lifetime is the one of the reader
+	 * (cacheTimeout of this instance), so instances with different lifetimes can share one cache, and
+	 * an entry loaded with a long lifetime is not served to a reader with a shorter one. A lifetime of
+	 * 0 or less never reads from the cache.
+	 */
+	private boolean isFresh(long cachedAt) {
+		return cacheTimeout > 0 && cachedAt + cacheTimeout >= System.currentTimeMillis();
 	}
 
 	/**
@@ -1310,15 +1318,15 @@ public class S3 {
 		AmazonS3Client client = null;
 		try {
 			// no cache for buckets
-			if (cacheTimeout <= 0 || cache.buckets == null || cache.buckets.validUntil < System.currentTimeMillis()) {
+			if (cache.buckets == null || !isFresh(cache.buckets.cachedAt)) {
 				client = getAmazonS3(null, null);
 
 				List<Bucket> s3buckets = client.listBuckets();
 				if (log != null) log.debug("S3", "list buckets (recursive:" + recursive + ";listPseudoFolder:" + listPseudoFolder + ")");
 				long now = System.currentTimeMillis();
-				cache.buckets = new ValidUntilMap<S3BucketWrapper>(now + cacheTimeout);
+				cache.buckets = new ValidUntilMap<S3BucketWrapper>(now);
 				for (Bucket s3b: s3buckets) {
-					cache.buckets.put(s3b.getName(), new S3BucketWrapper(this, s3b, now + cacheTimeout, log));
+					cache.buckets.put(s3b.getName(), new S3BucketWrapper(this, s3b, now, log));
 				}
 			}
 
@@ -1633,9 +1641,9 @@ public class S3 {
 
 			// not cached
 			ValidUntilMap<S3Info> _list = cacheTimeout <= 0 || noCache || listener != null ? null : cache.objects.get(key);
-			if (_list == null || _list.validUntil < System.currentTimeMillis()) {
-				long validUntil = System.currentTimeMillis() + cacheTimeout;
-				_list = new ValidUntilMap<S3Info>(validUntil);
+			if (_list == null || !isFresh(_list.cachedAt)) {
+				long cachedAt = System.currentTimeMillis();
+				_list = new ValidUntilMap<S3Info>(cachedAt);
 
 				// we don't cache when listener is used because never all records are loaded
 				if (listener != null) cache.objects.put(key, _list);
@@ -1649,7 +1657,7 @@ public class S3 {
 							for (Bucket b: client.listBuckets()) {
 								// TOD is there a more direct way?
 								if (b.getName().equals(bucketName)) {
-									_list.put("", new S3BucketWrapper(this, b, validUntil, log));
+									_list.put("", new S3BucketWrapper(this, b, cachedAt, log));
 									break outer;
 								}
 							}
@@ -1680,7 +1688,7 @@ public class S3 {
 								fixBackBlazeBug(kid, bucketName);
 								name = kid.getKey();
 
-								tmp = new StorageObjectWrapper(this, kid, validUntil, log);
+								tmp = new StorageObjectWrapper(this, kid, cachedAt, log);
 
 								if (!hasObjName || name.equals(nameFile) || name.startsWith(nameDir)) _list.put(kid.getKey(), tmp);
 								cache.exists.put(toKey(bucketName, name), tmp);
@@ -1688,7 +1696,7 @@ public class S3 {
 								int index;
 								while ((index = name.lastIndexOf('/')) != -1) {
 									name = name.substring(0, index);
-									cache.exists.put(toKey(bucketName, name), new ParentObject(this, bucketName, name, validUntil, log));
+									cache.exists.put(toKey(bucketName, name), new ParentObject(this, bucketName, name, cachedAt, log));
 									cache.harakiri.touch();
 								}
 							}
@@ -1789,7 +1797,7 @@ public class S3 {
 		if (cache.existBuckets != null) {
 			S3BucketExists info = cache.existBuckets.get(bucketName);
 			if (info != null) {
-				if (info.validUntil >= now) {
+				if (isFresh(info.cachedAt)) {
 					return info.exists;
 				}
 				else cache.existBuckets.remove(bucketName);
@@ -1801,12 +1809,12 @@ public class S3 {
 				// in case bucket does not exist, it will throw an error
 			client.listObjects(bucketName, "sadasdsadasdasasdasd");
 			if (log != null) log.debug("S3", "list objects  for [" + bucketName + "/sadasdsadasdasasdasd]");
-			cache.existBuckets.put(bucketName, new S3BucketExists(bucketName, now + cacheTimeout, true));
+			cache.existBuckets.put(bucketName, new S3BucketExists(bucketName, now, true));
 			return true;
 		}
 		catch (AmazonServiceException se) {
 			if (se.getErrorCode().equals("NoSuchBucket")) {
-				cache.existBuckets.put(bucketName, new S3BucketExists(bucketName, now + cacheTimeout, false));
+				cache.existBuckets.put(bucketName, new S3BucketExists(bucketName, now, false));
 				return false;
 			}
 			throw toS3Exception(se);
@@ -1863,7 +1871,7 @@ public class S3 {
 
 		// cache
 		S3Info info = cacheTimeout <= 0 ? null : cache.exists.get(toKey(bucketName, nameFile));
-		if (info != null && info.validUntil() >= System.currentTimeMillis()) {
+		if (info != null && isFresh(info.cachedAt())) {
 			if (info instanceof NotExisting) {
 				return null;
 			}
@@ -1873,7 +1881,7 @@ public class S3 {
 
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
-			long validUntil = System.currentTimeMillis() + cacheTimeout;
+			long cachedAt = System.currentTimeMillis();
 			ObjectListing objects = null;
 			try {
 
@@ -1898,7 +1906,7 @@ public class S3 {
 
 			/* Recursively delete all the objects inside given bucket */
 			if (objects == null || objects.getObjectSummaries() == null || objects.getObjectSummaries().size() == 0) {
-				cache.exists.put(toKey(bucketName, objectName), new NotExisting(bucketName, objectName, validUntil, log)); // we do not return this, we just store it to cache that
+				cache.exists.put(toKey(bucketName, objectName), new NotExisting(bucketName, objectName, cachedAt, log)); // we do not return this, we just store it to cache that
 																															// it
 				// does
 				return null;
@@ -1914,18 +1922,18 @@ public class S3 {
 				// direct match
 				targetName = summary.getKey();
 				if (nameFile.equals(targetName) || nameDir.equals(targetName)) {
-					cache.exists.put(toKey(bucketName, nameFile), info = new StorageObjectWrapper(this, stoObj = summary, validUntil, log));
+					cache.exists.put(toKey(bucketName, nameFile), info = new StorageObjectWrapper(this, stoObj = summary, cachedAt, log));
 					cache.harakiri.touch();
 				}
 				// pseudo directory (only when there is no exact key match for the requested path)
 				else if (nameDir.length() < targetName.length() && targetName.startsWith(nameDir)) {
-					cache.exists.put(toKey(bucketName, nameFile), info = new ParentObject(this, bucketName, nameDir, validUntil, log));
+					cache.exists.put(toKey(bucketName, nameFile), info = new ParentObject(this, bucketName, nameDir, cachedAt, log));
 					cache.harakiri.touch();
 				}
 
 				// set the value to exist when not a match
 				if (!(stoObj != null && stoObj.equals(summary))) {
-					cache.exists.put(toKey(bucketName, summary.getKey()), new StorageObjectWrapper(this, summary, validUntil, log));
+					cache.exists.put(toKey(bucketName, summary.getKey()), new StorageObjectWrapper(this, summary, cachedAt, log));
 					cache.harakiri.touch();
 				}
 				// set all the parents when not exist
@@ -1934,7 +1942,7 @@ public class S3 {
 				int index;
 				while ((index = parent.lastIndexOf('/')) != -1) {
 					parent = parent.substring(0, index);
-					cache.exists.put(toKey(bucketName, parent), new ParentObject(this, bucketName, parent, validUntil, log));
+					cache.exists.put(toKey(bucketName, parent), new ParentObject(this, bucketName, parent, cachedAt, log));
 					cache.harakiri.touch();
 				}
 
@@ -1945,7 +1953,7 @@ public class S3 {
 			 */
 			// }
 			if (info == null) {
-				cache.exists.put(toKey(bucketName, objectName), new NotExisting(bucketName, objectName, validUntil, log) // we do not return this, we just store it to cache that it
+				cache.exists.put(toKey(bucketName, objectName), new NotExisting(bucketName, objectName, cachedAt, log) // we do not return this, we just store it to cache that it
 																															// does
 				// not exis
 				);
@@ -1968,7 +1976,7 @@ public class S3 {
 		S3BucketWrapper info = null;
 		if (cache.buckets != null && cacheTimeout > 0) {
 			info = cache.buckets.get(bucketName);
-			if (info != null && info.validUntil() >= System.currentTimeMillis()) return info;
+			if (info != null && isFresh(info.cachedAt())) return info;
 		}
 
 		// this will load it and cache if necessary
@@ -2984,7 +2992,7 @@ public class S3 {
 		_flush(cache.objects, prefix2, exact);
 	}
 
-	private static void _flush(Map<String, ?> map, String prefix, String exact) {
+	private void _flush(Map<String, ?> map, String prefix, String exact) {
 		if (map == null) return;
 
 		Iterator<?> it = map.entrySet().iterator();
@@ -3004,7 +3012,7 @@ public class S3 {
 			else if (prefix != null && prefix.startsWith(key + "/") && e.getValue() instanceof NotExisting) {
 				map.remove(key);
 			}
-			else if (isS3Info.booleanValue() && ((S3Info) e.getValue()).validUntil() < now) {
+			else if (isS3Info.booleanValue() && ((S3Info) e.getValue()).cachedAt() + cache.getMaxLifetime() < now) {
 				map.remove(key);
 			}
 		}
@@ -3900,7 +3908,7 @@ public class S3 {
 		objectName = improveObjectName(objectName);
 		String key = toKey(bucketName, objectName);
 		ValidUntilElement<AccessControlList> vuacl = cache.accessControlLists.get(key);
-		if (vuacl != null && vuacl.validUntil > System.currentTimeMillis()) return vuacl.element;
+		if (vuacl != null && isFresh(vuacl.cachedAt)) return vuacl.element;
 		boolean externalClient = true;
 		if (client == null) {
 			client = getAmazonS3(bucketName, null);
@@ -4347,31 +4355,31 @@ public class S3 {
 
 	class ValidUntilMap<I> extends ConcurrentHashMap<String, I> {
 		private static final long serialVersionUID = 238079099294942075L;
-		private final long validUntil;
+		private final long cachedAt;
 
-		public ValidUntilMap(long validUntil) {
-			this.validUntil = validUntil;
+		public ValidUntilMap(long cachedAt) {
+			this.cachedAt = cachedAt;
 		}
 	}
 
 	class ValidUntilList extends ArrayList<S3Info> {
 
 		private static final long serialVersionUID = -1928364430347198544L;
-		private final long validUntil;
+		private final long cachedAt;
 
-		public ValidUntilList(long validUntil) {
-			this.validUntil = validUntil;
+		public ValidUntilList(long cachedAt) {
+			this.cachedAt = cachedAt;
 		}
 	}
 
 	class ValidUntilElement<E> {
-		private final long validUntil;
+		private final long cachedAt;
 		private final E element;
 		// private Boolean isDirectory;
 
-		public ValidUntilElement(E element, long validUntil) {
+		public ValidUntilElement(E element, long cachedAt) {
 			this.element = element;
-			this.validUntil = validUntil;
+			this.cachedAt = cachedAt;
 			// this.isDirectory=isDirectory;
 		}
 	}
@@ -4416,12 +4424,12 @@ public class S3 {
 
 	public static class S3BucketExists {
 		private final String name;
-		private final long validUntil;
+		private final long cachedAt;
 		private final boolean exists;
 
-		public S3BucketExists(String name, long validUntil, boolean exists) {
+		public S3BucketExists(String name, long cachedAt, boolean exists) {
 			this.name = name;
-			this.validUntil = validUntil;
+			this.cachedAt = cachedAt;
 			this.exists = exists;
 		}
 	}

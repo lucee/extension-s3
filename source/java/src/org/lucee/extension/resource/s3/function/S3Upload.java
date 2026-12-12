@@ -17,7 +17,12 @@ public class S3Upload extends S3Function {
 	private static final long serialVersionUID = 4408651588846605652L;
 
 	@Override
-	public Object invoke(PageContext pc, Object[] args) throws PageException {
+	protected int argumentCount() {
+		return 13;
+	}
+
+	@Override
+	protected Object doInvoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		Cast cast = eng.getCastUtil();
 		if (args.length > 13 || args.length < 3) throw eng.getExceptionUtil().createFunctionException(pc, "S3Upload", 3, 13, args.length);
@@ -46,7 +51,7 @@ public class S3Upload extends S3Function {
 		Object acl = null;
 		try {
 			acl = objACL != null ? AccessControlListUtil.toAccessControlList(objACL) : null;
-			S3 s3 = S3.getInstance(toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
+			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			s3.write(bucketName, objectName, source, acl, location, opts);
 		}
 		catch (Exception e) {

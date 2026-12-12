@@ -26,6 +26,38 @@ class S3Cache {
 	final Map<String, Region> bucketRegions = new ConcurrentHashMap<String, Region>();
 	final Map<String, S3Info> exists = new ConcurrentHashMap<String, S3Info>();
 
+	/**
+	 * the largest lifetime of a reader of this cache (S3 instances with different cache lifetimes share
+	 * one cache), entries older than that are removed by the cleanup. Capped by
+	 * lucee.s3.cache.maxLifetime (ms, default 1 hour).
+	 */
+	private volatile long maxLifetime = 0;
+	static final long MAX_LIFETIME_CAP = toCap(S3Util.getSystemPropOrEnvVar("lucee.s3.cache.maxLifetime", null));
+
+	private static long toCap(String str) {
+		if (str != null) {
+			try {
+				long l = Long.parseLong(str.trim());
+				if (l > 0) return l;
+			}
+			catch (NumberFormatException e) {}
+		}
+		return 3600000L;
+	}
+
+	void registerLifetime(long lifetime) {
+		long l = Math.min(lifetime, MAX_LIFETIME_CAP);
+		if (l > maxLifetime) {
+			synchronized (this) {
+				if (l > maxLifetime) maxLifetime = l;
+			}
+		}
+	}
+
+	long getMaxLifetime() {
+		return maxLifetime;
+	}
+
 	public S3Cache(Log log) {
 		regions.put("US", RegionFactory.US_EAST_1);
 		harakiri = new Harakiri(this, log);

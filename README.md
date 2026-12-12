@@ -47,6 +47,7 @@ component {
     this.vfs.s3.pathStyleAccess = true;   // force path-style URLs (auto-detected for unknown hosts)
     this.vfs.s3.ssl             = true;   // false = plain HTTP (e.g. local MinIO without TLS)
     this.vfs.s3.acl             = "private";
+    this.vfs.s3.cache           = createTimeSpan(0, 0, 0, 10); // default cache lifetime of the functions (see Caching and Timeouts)
 
     // HTTP connection pool (AWS SDK, per shared client / credential set)
     this.vfs.s3.pool = {
@@ -78,6 +79,8 @@ component {
 | `LUCEE_S3_POOL_WARNUTILIZATION` | `lucee.s3.pool.warnutilization` | Log when in-flight requests reach this fraction of `maxConnections` (default: 0.8; use `0` to disable) |
 | `LUCEE_S3_MULTIPARTCOPYTHRESHOLD` | `lucee.s3.multipartCopyThreshold` | `s3Copy` / `s3Move` of objects larger than this (bytes) use a multipart copy (default and maximum: 5 GiB, the limit of a single copy request; below that the size of the source is looked up before every copy) |
 | `LUCEE_S3_MULTIPARTCOPYPARTSIZE` | `lucee.s3.multipartCopyPartSize` | Part size of a multipart copy in bytes (default: 256 MiB, minimum 5 MiB; grows when the object would need more than 10,000 parts) |
+| `LUCEE_S3_CACHE`              | `lucee.s3.cache`                 | Default cache lifetime of the functions in ms (default: 10000), used when neither the arguments nor the application define one |
+| `LUCEE_S3_CACHE_MAXLIFETIME`  | `lucee.s3.cache.maxLifetime`     | Longest time in ms a cache entry is kept (default: 3600000), larger cache lifetimes are capped to it |
 | `LUCEE_S3_BUCKETSUFFIXES`     | `lucee.s3.bucketsuffixes`        | JSON map of region to bucket name suffix, e.g. `{"eu-west-1":"-dr"}` (see [Bucket Name Suffix per Region](#bucket-name-suffix-per-region-dr-failover)) |
 | `LUCEE_S3_BUCKETSUFFIXEXCLUDE` | `lucee.s3.bucketsuffixexclude`  | Comma separated bucket names (or `prefix*`) that never get a suffix |
 | `LUCEE_S3_BUCKETPREFIXES`     | `lucee.s3.bucketprefixes`        | JSON map of region to bucket name prefix, e.g. `{"us-west-2":"livestock-"}` (see [Bucket Name Prefix per Region](#bucket-name-prefix-per-region)) |
@@ -86,6 +89,31 @@ component {
 | `LUCEE_S3_LISTPARTSPAGESIZE`  | `lucee.s3.listPartsPageSize`     | Rows per request of `s3ListParts` (default: 1000) |
 
 Pool messages are written to the S3 log channel (`s3` or `application`). When the pool is exhausted you get an ERROR with `Timeout waiting for connection from pool`; high utilization logs WARN at most once per minute.
+
+### Caching and Timeouts
+
+The extension caches bucket lists, exists answers, object info, listings used by the virtual file system and ACLs in memory. The timeouts of the extension:
+
+| Setting | Scope | Meaning |
+|---------|-------|---------|
+| `pool.connectionTimeout` | client (all calls with the same configuration) | Ms to wait for a connection from the pool |
+| `pool.socketTimeout` | client | Ms of inactivity on an open connection (also while reading the body of `s3Read` / `s3Download`) |
+| `requestTimeout` argument | one call | Max ms for one S3 request including the retries of the SDK; a function that sends several requests (listing pages, batch delete, multipart) applies it to each request. Not set: no limit besides the pool settings |
+| `timeout` / `cacheTimeout` arguments | one call | Lifetime in ms of the cached data the call may use |
+| client lifetime | fixed | An SDK client is reused for 10 minutes, then replaced |
+
+The cache lifetime of a call is taken in this order: the argument `cacheTimeout`, the argument `cache` (`false` is the same as `cacheTimeout=0`), the argument `timeout`, the application setting `cache` (`this.s3.cache` / `this.vfs.s3.cache`), the environment variable / system property `lucee.s3.cache`, 10000 ms. With `0` the call does not read from the cache and always asks S3.
+
+There is one cache per credentials and host, whatever lifetime a call uses: a write, copy, move or delete through the extension removes the cached entries of that object for every later call. The cache lives in the memory of one server, a change made by another server or process is seen once the cached entry is older than the lifetime of the call. For checks that need the current state of S3 use `cacheTimeout=0`. Cache entries are kept at most `lucee.s3.cache.maxLifetime` (default 1 hour).
+
+```javascript
+// always ask S3, fail after 500 ms
+exists = s3Exists(bucketName="my-bucket", objectName="lock.txt", cacheTimeout=0, requestTimeout=500);
+// a large upload: no per call limit
+s3Upload(bucketName="my-bucket", objectName="big.zip", source="/data/big.zip");
+```
+
+A timed out request throws `S3 request timed out after [N] ms`; `s3Exists` never answers `false` because of a timeout.
 
 ### AWS default credentials (EC2 instance role, ECS, profiles)
 
