@@ -82,6 +82,8 @@ component {
 | `LUCEE_S3_BUCKETSUFFIXEXCLUDE` | `lucee.s3.bucketsuffixexclude`  | Comma separated bucket names (or `prefix*`) that never get a suffix |
 | `LUCEE_S3_BUCKETPREFIXES`     | `lucee.s3.bucketprefixes`        | JSON map of region to bucket name prefix, e.g. `{"us-west-2":"livestock-"}` (see [Bucket Name Prefix per Region](#bucket-name-prefix-per-region)) |
 | `LUCEE_S3_BUCKETPREFIXEXCLUDE` | `lucee.s3.bucketprefixexclude`  | Comma separated bucket names (or `prefix*`) that never get a prefix |
+| `LUCEE_S3_LISTUPLOADSPAGESIZE` | `lucee.s3.listUploadsPageSize` | Rows per request of `s3ListMultipartUploads` (default: 1000) |
+| `LUCEE_S3_LISTPARTSPAGESIZE`  | `lucee.s3.listPartsPageSize`     | Rows per request of `s3ListParts` (default: 1000) |
 
 Pool messages are written to the S3 log channel (`s3` or `application`). When the pool is exhausted you get an ERROR with `Timeout waiting for connection from pool`; high utilization logs WARN at most once per minute.
 
@@ -175,8 +177,44 @@ acl  = s3getACL("my-bucket", "hello.txt");
 // URLs
 url = s3generatePresignedUrl("my-bucket", "hello.txt", 3600);
 url = s3generatePresignedUrl(bucket="my-bucket", object="hello.txt", expire=dateAdd("n", 5, now()), cacheControl="public, max-age=86400"); // also expires, contentLanguage, or responseHeaders={ "response-cache-control": "no-cache" } (other keys are sent as x-amz-meta- metadata)
+// signed request headers: the client must send exactly these headers with the PUT
+url = s3generatePresignedUrl(bucket="my-bucket", object="upload.png", httpMethod="PUT", expire=dateAdd("n", 15, now()), headers={ "Content-Type": "image/png", "x-amz-meta-owner": "42" }, acl="bucket-owner-full-control");
 uri = s3generateUri("my-bucket", "hello.txt");
 ```
+
+### Multipart Uploads
+
+Large files (or uploads directly from the browser) can be sent to S3 in parts, without passing the data through Lucee. Lucee starts the upload, hands out one presigned URL per part, and completes the upload with the ETags of the parts:
+
+```javascript
+// 1. start the upload (a missing bucket is not created)
+uploadId = s3CreateMultipartUpload(bucket="my-bucket", objectName="videos/big.mp4", mimeType="video/mp4");
+
+// 2. one presigned PUT URL per part (1 - 10000), every part except the last needs at least 5 MiB
+urls = [];
+loop from=1 to=partCount index="nr" {
+	urls.append(s3generatePresignedUrl(bucket="my-bucket", object="videos/big.mp4", expire=dateAdd("n", 60, now()), uploadId=uploadId, partNumber=nr));
+}
+// the client PUTs every part to its URL and keeps the ETag response header of each part
+// (in the browser the bucket CORS configuration must expose the "ETag" header)
+
+// 3. complete the upload with the parts [{ partNumber, eTag }]
+result = s3CompleteMultipartUpload(bucket="my-bucket", objectName="videos/big.mp4", uploadId=uploadId, parts=parts);
+// result = { bucketName, objectName, eTag, versionId, location }
+
+// or give up, the uploaded parts are removed
+s3AbortMultipartUpload(bucket="my-bucket", objectName="videos/big.mp4", uploadId=uploadId, ignoreMissing=true);
+
+// uploads that are neither completed nor aborted, and the parts of one upload
+pending = s3ListMultipartUploads(bucket="my-bucket", prefix="videos/"); // objectName, uploadId, initiated, storageClass, owner, initiator
+parts   = s3ListParts(bucket="my-bucket", objectName="videos/big.mp4", uploadId=uploadId); // partNumber, size, eTag, lastModified
+```
+
+`s3CreateMultipartUpload` also takes `acl`, `metadata`, `headers` (Cache-Control, Content-Disposition, ...) and `storageClass`; they are set when the upload starts, not on the parts.
+
+With temporary credentials (instance or task role, `AWS_SESSION_TOKEN`) the part URLs carry the session token and stop working when that session expires, independent of `expire`; create the part URLs shortly before they are used. All functions of one upload must address the same bucket and region (same `location`).
+
+An upload that is never completed or aborted keeps its parts on S3. Abort uploads you no longer need, list them with `s3ListMultipartUploads`, and add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` (for example after 7 days) as a safety net.
 
 ## Bucket Name Suffix per Region (DR failover)
 

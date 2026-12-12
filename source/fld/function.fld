@@ -1468,7 +1468,7 @@
 			<alias>aclObject</alias>
 			<type>object</type>
 			<required>No</required>
-			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read) or an array of struct where each struct represents an ACL grant</description>
+			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write) or an array of struct where each struct represents an ACL grant</description>
 	    </argument>
 		<argument>
 			<name>location</name>
@@ -1586,7 +1586,7 @@
 			<alias>aclObject</alias>
 			<type>object</type>
 			<required>No</required>
-			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read) or an array of struct where each struct represents an ACL grant</description>
+			<description>either a canned ACL name (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write) or an array of struct where each struct represents an ACL grant</description>
 	    </argument>
 		<argument>
 			<name>location</name>
@@ -1694,7 +1694,7 @@
 			<alias>method</alias>
 			<type>string</type>
 			<required>No</required>
-			<description>The desired HTTP method (e.g., GET, PUT). Defaults to GET.</description>
+			<description>The desired HTTP method (e.g., GET, PUT). Defaults to GET (PUT with uploadId).</description>
 	    </argument>
 		<argument>
 			<name>sseAlgorithm</name>
@@ -1757,7 +1757,7 @@
 			<alias>customResponseHeaders</alias>
 			<type>struct</type>
 			<required>No</required>
-			<description>Struct of custom response headers. Keys starting with "response-" are S3 response header overrides the presigned URL forces on the response (valid keys: response-cache-control, response-content-disposition, response-content-encoding, response-content-language, response-content-type, response-expires). All other keys are custom metadata prefixed with "x-amz-meta-" (prefix is optional, function will add it if missed).</description>
+			<description>Struct of custom response headers. Keys starting with "response-" are S3 response header overrides the presigned URL forces on the response (valid keys: response-cache-control, response-content-disposition, response-content-encoding, response-content-language, response-content-type, response-expires). All other keys are custom metadata prefixed with "x-amz-meta-" (prefix is optional, function will add it if missed); they are added as query parameters, not as request headers. Only "response-*" keys are meaningful here, use the argument headers for anything that must be sent as a request header.</description>
 	    </argument>
 		<argument>
 			<name>accessKeyId</name>
@@ -1814,8 +1814,366 @@
 			<required>No</required>
 			<description>Content-Language header S3 returns with the response (e.g. "en-US"), only supported for GET.</description>
 	    </argument>
+		<argument>
+			<name>headers</name>
+			<alias>requestHeaders,signedHeaders</alias>
+			<type>struct</type>
+			<required>No</required>
+			<description>Request headers that are signed into the URL (listed in X-Amz-SignedHeaders), for example { "Content-Type": "image/png", "x-amz-acl": "bucket-owner-full-control", "x-amz-meta-owner": "42", "x-amz-storage-class": "STANDARD_IA", "x-amz-server-side-encryption": "AES256" }. The client must send exactly these headers with exactly these values, otherwise S3 answers 403 SignatureDoesNotMatch. Names are used literally (a user metadata header is passed as "x-amz-meta-name"), compared case insensitive and signed in lower case. Allowed are x-amz-* headers and Content-Type, Content-MD5, Content-Encoding, Content-Disposition, Content-Language, Cache-Control and Expires; the headers the signature sets itself (host, authorization, x-amz-date, x-amz-security-token, x-amz-content-sha256, x-amz-algorithm, x-amz-credential, x-amz-signature, x-amz-signedheaders, x-amz-expires) are not allowed. Values must not be empty or contain control characters, x-amz-meta-* values must be ASCII. A header that is also set by type, checksum, sseAlgorithm or acl must have the same value. A Content-Type set here is always a request header, independent of the response header overrides. With temporary credentials (instance role, web identity, a session token) the URL contains X-Amz-Security-Token and stops working when that session expires, whatever the expiration date says (SigV4 allows at most 7 days).</description>
+	    </argument>
+		<argument>
+			<name>acl</name>
+			<type>any</type>
+			<required>No</required>
+			<description>Canned ACL signed into the URL as the request header x-amz-acl (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write). The client must send the header x-amz-acl with this value. Grants (an array) are not possible in a presigned URL.</description>
+	    </argument>
+		<argument>
+			<name>uploadId</name>
+			<type>string</type>
+			<required>No</required>
+			<description>Upload id of a multipart upload (see S3CreateMultipartUpload). Together with partNumber the URL is the presigned URL to upload that part (UploadPart): the http method is PUT (the default with an upload id, any other method throws), uploadId and partNumber are signed query parameters. Can not be used together with versionId or response header overrides. The ETag response header of the PUT is needed for S3CompleteMultipartUpload.</description>
+	    </argument>
+		<argument>
+			<name>partNumber</name>
+			<type>numeric</type>
+			<required>No</required>
+			<default>0</default>
+			<description>Number of the part (1 - 10000) to upload with the URL, only together with uploadId. 0 (default) means not set.</description>
+	    </argument>
 		<return>
 			<type>string</type>
+		</return>
+	</function>
+	<function>
+		<name>S3CreateMultipartUpload</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3CreateMultipartUpload</class>
+		<description>Starts a multipart upload and returns its upload id. The parts can then be uploaded directly to S3 (for example from the browser) with the URLs of S3GeneratePresignedURL(uploadId=..., partNumber=...), and the upload is finished with S3CompleteMultipartUpload or S3AbortMultipartUpload. A missing bucket is not created. An upload that is neither completed nor aborted stays on S3 until it is aborted, see S3ListMultipartUploads and the bucket lifecycle rule AbortIncompleteMultipartUpload.</description>
+		<argument>
+			<name>bucketNameOrPath</name>
+			<alias>bucket,bucketName,path</alias>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the bucket (as used in the code, a bucket name prefix/suffix is added) or a virtual filesystem path (example "s3://mybucket/myobject.bin").</description>
+	    </argument>
+		<argument>
+			<name>objectName</name>
+			<alias>object,key</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Name of the object (key), not needed when the first argument is a path with the object.</description>
+	    </argument>
+		<argument>
+			<name>mimeType</name>
+			<alias>contentType</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Content type of the object.</description>
+	    </argument>
+		<argument>
+			<name>acl</name>
+			<type>any</type>
+			<required>No</required>
+			<description>Access control list of the object: a canned ACL (private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write) or an array of grants.</description>
+	    </argument>
+		<argument>
+			<name>location</name>
+			<alias>region</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Region of the call, used for the bucket name prefix/suffix mapping.</description>
+	    </argument>
+		<argument>
+			<name>accessKeyId</name>
+			<alias>accessKey,awsAccessKeyId,awsAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 accessKeyId, if not defined it checks the system property/environment variable for [lucee.s3.accesskeyid].</description>
+	    </argument>
+		<argument>
+			<name>secretAccessKey</name>
+			<alias>secretkey,awsSecretkey,awsSecretAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 secretAccessKey, if not defined it checks the system property/environment variable for [lucee.s3.secretaccesskey].</description>
+	    </argument>
+		<argument>
+			<name>host</name>
+			<alias>provider,server</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The hostname of the S3-compatible provider to connect to. If not set, Amazon AWS (s3.amazonaws.com) is used by default.</description>
+	    </argument>
+		<argument>
+			<name>timeout</name>
+			<type>number</type>
+			<required>No</required>
+			<default>10000</default>
+			<description>Lifetime of the cached data the call may use in ms.</description>
+	    </argument>
+		<argument>
+			<name>metadata</name>
+			<type>struct</type>
+			<required>No</required>
+			<description>User metadata of the object (stored as x-amz-meta-*).</description>
+	    </argument>
+		<argument>
+			<name>headers</name>
+			<type>struct</type>
+			<required>No</required>
+			<description>Headers stored with the object: Cache-Control, Content-Disposition, Content-Encoding, Content-Language, Content-Type, Expires.</description>
+	    </argument>
+		<argument>
+			<name>storageClass</name>
+			<type>string</type>
+			<required>No</required>
+			<description>Storage class of the object.</description>
+	    </argument>
+		<return>
+			<type>string</type>
+		</return>
+	</function>
+	<function>
+		<name>S3CompleteMultipartUpload</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3CompleteMultipartUpload</class>
+		<description>Completes a multipart upload and returns a struct with the keys bucketName, objectName, eTag, versionId and location. Every part except the last must have at least 5 MiB (checked by S3, error EntityTooSmall). A second call after success fails with NoSuchUpload.</description>
+		<argument>
+			<name>bucketNameOrPath</name>
+			<alias>bucket,bucketName,path</alias>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the bucket (as used in the code, a bucket name prefix/suffix is added) or a virtual filesystem path (example "s3://mybucket/myobject.bin").</description>
+	    </argument>
+		<argument>
+			<name>objectName</name>
+			<alias>object,key</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Name of the object (key), not needed when the first argument is a path with the object.</description>
+	    </argument>
+		<argument>
+			<name>uploadId</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Upload id returned by S3CreateMultipartUpload.</description>
+	    </argument>
+		<argument>
+			<name>parts</name>
+			<type>array</type>
+			<required>Yes</required>
+			<description>The uploaded parts, an array of structs with the keys partNumber and eTag (the ETag response header of the part upload, surrounding quotes are removed). The part numbers (1 - 10000) must be unique, the parts are sorted by the part number.</description>
+	    </argument>
+		<argument>
+			<name>accessKeyId</name>
+			<alias>accessKey,awsAccessKeyId,awsAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 accessKeyId, if not defined it checks the system property/environment variable for [lucee.s3.accesskeyid].</description>
+	    </argument>
+		<argument>
+			<name>secretAccessKey</name>
+			<alias>secretkey,awsSecretkey,awsSecretAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 secretAccessKey, if not defined it checks the system property/environment variable for [lucee.s3.secretaccesskey].</description>
+	    </argument>
+		<argument>
+			<name>host</name>
+			<alias>provider,server</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The hostname of the S3-compatible provider to connect to. If not set, Amazon AWS (s3.amazonaws.com) is used by default.</description>
+	    </argument>
+		<argument>
+			<name>timeout</name>
+			<type>number</type>
+			<required>No</required>
+			<default>10000</default>
+			<description>Lifetime of the cached data the call may use in ms.</description>
+	    </argument>
+		<return>
+			<type>struct</type>
+		</return>
+	</function>
+	<function>
+		<name>S3AbortMultipartUpload</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3AbortMultipartUpload</class>
+		<description>Aborts a multipart upload, the parts uploaded so far are removed.</description>
+		<argument>
+			<name>bucketNameOrPath</name>
+			<alias>bucket,bucketName,path</alias>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the bucket (as used in the code, a bucket name prefix/suffix is added) or a virtual filesystem path (example "s3://mybucket/myobject.bin").</description>
+	    </argument>
+		<argument>
+			<name>objectName</name>
+			<alias>object,key</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Name of the object (key), not needed when the first argument is a path with the object.</description>
+	    </argument>
+		<argument>
+			<name>uploadId</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Upload id returned by S3CreateMultipartUpload.</description>
+	    </argument>
+		<argument>
+			<name>accessKeyId</name>
+			<alias>accessKey,awsAccessKeyId,awsAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 accessKeyId, if not defined it checks the system property/environment variable for [lucee.s3.accesskeyid].</description>
+	    </argument>
+		<argument>
+			<name>secretAccessKey</name>
+			<alias>secretkey,awsSecretkey,awsSecretAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 secretAccessKey, if not defined it checks the system property/environment variable for [lucee.s3.secretaccesskey].</description>
+	    </argument>
+		<argument>
+			<name>host</name>
+			<alias>provider,server</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The hostname of the S3-compatible provider to connect to. If not set, Amazon AWS (s3.amazonaws.com) is used by default.</description>
+	    </argument>
+		<argument>
+			<name>timeout</name>
+			<type>number</type>
+			<required>No</required>
+			<default>10000</default>
+			<description>Lifetime of the cached data the call may use in ms.</description>
+	    </argument>
+		<argument>
+			<name>ignoreMissing</name>
+			<type>boolean</type>
+			<required>No</required>
+			<default>false</default>
+			<description>If true an upload that does not exist (NoSuchUpload) is not an error.</description>
+	    </argument>
+		<return>
+			<type>void</type>
+		</return>
+	</function>
+	<function>
+		<name>S3ListMultipartUploads</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3ListMultipartUploads</class>
+		<description>Returns the multipart uploads of a bucket that are neither completed nor aborted as a query with the columns objectName, uploadId, initiated, storageClass, owner and initiator. Not cached.</description>
+		<argument>
+			<name>bucketNameOrPath</name>
+			<alias>bucket,bucketName,path</alias>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the bucket (as used in the code, a bucket name prefix/suffix is added) or a virtual filesystem path (example "s3://mybucket/myobject.bin").</description>
+	    </argument>
+		<argument>
+			<name>prefix</name>
+			<type>string</type>
+			<required>No</required>
+			<description>Only uploads of objects whose name starts with this prefix.</description>
+	    </argument>
+		<argument>
+			<name>accessKeyId</name>
+			<alias>accessKey,awsAccessKeyId,awsAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 accessKeyId, if not defined it checks the system property/environment variable for [lucee.s3.accesskeyid].</description>
+	    </argument>
+		<argument>
+			<name>secretAccessKey</name>
+			<alias>secretkey,awsSecretkey,awsSecretAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 secretAccessKey, if not defined it checks the system property/environment variable for [lucee.s3.secretaccesskey].</description>
+	    </argument>
+		<argument>
+			<name>host</name>
+			<alias>provider,server</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The hostname of the S3-compatible provider to connect to. If not set, Amazon AWS (s3.amazonaws.com) is used by default.</description>
+	    </argument>
+		<argument>
+			<name>timeout</name>
+			<type>number</type>
+			<required>No</required>
+			<default>10000</default>
+			<description>Lifetime of the cached data the call may use in ms.</description>
+	    </argument>
+		<argument>
+			<name>maxResults</name>
+			<type>numeric</type>
+			<required>No</required>
+			<default>0</default>
+			<description>Maximum number of rows, 0 for all.</description>
+	    </argument>
+		<return>
+			<type>query</type>
+		</return>
+	</function>
+	<function>
+		<name>S3ListParts</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3ListParts</class>
+		<description>Returns the parts uploaded so far for a multipart upload as a query with the columns partNumber, size, eTag and lastModified. Not cached.</description>
+		<argument>
+			<name>bucketNameOrPath</name>
+			<alias>bucket,bucketName,path</alias>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Name of the bucket (as used in the code, a bucket name prefix/suffix is added) or a virtual filesystem path (example "s3://mybucket/myobject.bin").</description>
+	    </argument>
+		<argument>
+			<name>objectName</name>
+			<alias>object,key</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Name of the object (key), not needed when the first argument is a path with the object.</description>
+	    </argument>
+		<argument>
+			<name>uploadId</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>Upload id returned by S3CreateMultipartUpload.</description>
+	    </argument>
+		<argument>
+			<name>accessKeyId</name>
+			<alias>accessKey,awsAccessKeyId,awsAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 accessKeyId, if not defined it checks the system property/environment variable for [lucee.s3.accesskeyid].</description>
+	    </argument>
+		<argument>
+			<name>secretAccessKey</name>
+			<alias>secretkey,awsSecretkey,awsSecretAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 secretAccessKey, if not defined it checks the system property/environment variable for [lucee.s3.secretaccesskey].</description>
+	    </argument>
+		<argument>
+			<name>host</name>
+			<alias>provider,server</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The hostname of the S3-compatible provider to connect to. If not set, Amazon AWS (s3.amazonaws.com) is used by default.</description>
+	    </argument>
+		<argument>
+			<name>timeout</name>
+			<type>number</type>
+			<required>No</required>
+			<default>10000</default>
+			<description>Lifetime of the cached data the call may use in ms.</description>
+	    </argument>
+		<argument>
+			<name>maxResults</name>
+			<type>numeric</type>
+			<required>No</required>
+			<default>0</default>
+			<description>Maximum number of rows, 0 for all.</description>
+	    </argument>
+		<return>
+			<type>query</type>
 		</return>
 	</function>
 		<!-- S3GenerateURI -->
