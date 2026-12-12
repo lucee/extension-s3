@@ -92,6 +92,8 @@ import com.amazonaws.services.s3.model.VersionListing;
 
 import lucee.commons.io.log.Log;
 import lucee.commons.io.res.Resource;
+import com.amazonaws.auth.AWSCredentials;
+import com.amazonaws.AmazonClientException;
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
 import lucee.loader.util.Util;
@@ -1260,6 +1262,84 @@ public class S3 {
 			if ((c < 0x20 && c != '\t') || c == 0x7f) throw new S3Exception("the value of the header [" + name + "] contains a control character (CR, LF, ...)");
 			if (meta && c > 0x7e) throw new S3Exception("the value of the header [" + name + "] must only contain ASCII characters (S3 requirement for user metadata)");
 		}
+	}
+
+	/**
+	 * LDEV-7142: POST policy for a browser form upload
+	 *
+	 * @param bucketName bucket name used in the code (the bucket prefix/suffix of the region is added)
+	 * @param objectName exact key, or null when keyPrefix is used
+	 * @param keyPrefix prefix of the key, the browser sets the file name, or null
+	 * @param expire expiration of the policy, null for 1 hour
+	 * @param conditions conditions (acl, contentType, contentLengthRange, metadata, storageClass,
+	 *            successActionStatus, successActionRedirect), can be null
+	 * @return struct {url, fields, expiration}
+	 */
+	public Struct generatePostPolicy(String bucketName, String objectName, String keyPrefix, Date expire, Struct conditions) throws S3Exception {
+		long now = System.currentTimeMillis();
+		// validated before any request
+		S3PostPolicy policy = S3PostPolicy.parse(objectName, keyPrefix, expire, conditions, now);
+		String remote = improveBucketName(rb(bucketName));
+		String region = postPolicyRegion(remote);
+		String url = postPolicyURL(remote, region);
+
+		AWSCredentials credentials;
+		AmazonS3Client client = getAmazonS3(remote, region);
+		try {
+			credentials = client.getCredentials();
+		}
+		catch (AmazonClientException ace) {
+			// the message of the default chain names the options, it contains no secret
+			S3Exception s3e = new S3Exception(ace.getMessage());
+			s3e.initCause(ace);
+			throw s3e;
+		}
+		finally {
+			client.release();
+		}
+		if (log != null) log.debug("S3", "generate POST policy for [" + remote + "/" + policy.describeKey() + "] region [" + region + "]");
+		return policy.sign(remote, region, url, credentials, now);
+	}
+
+	/**
+	 * the region of the credential scope of a POST policy: for a custom host the configured region (or
+	 * us-east-1), for AWS the cached region of the bucket, the configured region, the region lookup
+	 */
+	private String postPolicyRegion(String remoteBucket) throws S3Exception {
+		if (isCustomEndpoint(host)) return Util.isEmpty(defaultRegion, true) ? "us-east-1" : defaultRegion;
+		Region r = cache.bucketRegions.get(remoteBucket);
+		if (r != null && r != RegionFactory.ERROR) return toString(r);
+		if (!Util.isEmpty(defaultRegion, true)) return defaultRegion;
+		r = getBucketRegionRaw(remoteBucket, true);
+		return r == null ? "us-east-1" : toString(r);
+	}
+
+	/**
+	 * the form action of a POST policy: AWS https://bucket.s3.region.amazonaws.com/ (path style with a
+	 * dot in the bucket name or pathStyleAccess), a custom host scheme://host/bucket/
+	 */
+	private String postPolicyURL(String remoteBucket, String region) throws S3Exception {
+		String scheme = Boolean.FALSE.equals(ssl) ? "http" : "https";
+		if (isCustomEndpoint(host)) {
+			String h = host.trim();
+			String lc = h.toLowerCase();
+			if (lc.startsWith("http://")) {
+				scheme = "http";
+				h = h.substring(7);
+			}
+			else if (lc.startsWith("https://")) {
+				scheme = "https";
+				h = h.substring(8);
+			}
+			while (h.endsWith("/"))
+				h = h.substring(0, h.length() - 1);
+			return scheme + "://" + h + "/" + remoteBucket + "/";
+		}
+		String domain = toHostData(DEFAULT_HOST).domain;
+		if (remoteBucket.indexOf('.') != -1 || Boolean.TRUE.equals(pathStyleAccess)) {
+			return scheme + "://s3." + region + "." + domain + "/" + remoteBucket + "/";
+		}
+		return scheme + "://" + remoteBucket + ".s3." + region + "." + domain + "/";
 	}
 
 	private static boolean isResponseHeaderOverride(String lcName) {
