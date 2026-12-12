@@ -53,6 +53,8 @@ public class S3Properties {
 	private Set<String> bucketPrefixExclude = null;
 	// the resolved bucket suffix configuration used by S3
 	private S3BucketSuffix bucketSuffix = S3BucketSuffix.EMPTY;
+	/** bucketMappingMissingRegion (S3BucketSuffix.MISSING_REGION_*), null when not set here */
+	private Integer bucketMappingMissingRegion = null;
 
 	public void setBucket(String bucket) {
 		if (!Util.isEmpty(bucket, true)) this.bucket = bucket;
@@ -221,6 +223,19 @@ public class S3Properties {
 	/**
 	 * the resolved bucket suffix and prefix configuration (never null)
 	 */
+	/**
+	 * the setting bucketMappingMissingRegion of this settings (S3BucketSuffix.MISSING_REGION_*)
+	 *
+	 * @return null if not defined here
+	 */
+	public Integer getBucketMappingMissingRegion() {
+		return bucketMappingMissingRegion;
+	}
+
+	public void setBucketMappingMissingRegion(Integer bucketMappingMissingRegion) {
+		this.bucketMappingMissingRegion = bucketMappingMissingRegion;
+	}
+
 	public S3BucketSuffix getBucketSuffix() {
 		return bucketSuffix;
 	}
@@ -247,13 +262,16 @@ public class S3Properties {
 		Set<String> exclude = S3BucketSuffix.excludeFromEnv();
 		Map<String, String> prefixes = S3BucketSuffix.prefixesFromEnv();
 		Set<String> prefixExclude = S3BucketSuffix.prefixExcludeFromEnv();
+		Integer missingRegion = S3BucketSuffix.missingRegionFromEnv();
 		if (app != null) {
+			if (app.bucketMappingMissingRegion != null) missingRegion = app.bucketMappingMissingRegion;
 			if (app.bucketSuffixes != null) suffixes = app.bucketSuffixes;
 			if (app.bucketSuffixExclude != null) exclude = app.bucketSuffixExclude;
 			if (app.bucketPrefixes != null) prefixes = app.bucketPrefixes;
 			if (app.bucketPrefixExclude != null) prefixExclude = app.bucketPrefixExclude;
 		}
 		if (mapping != null) {
+			if (mapping.bucketMappingMissingRegion != null) missingRegion = mapping.bucketMappingMissingRegion;
 			if (mapping.bucketSuffixes != null) suffixes = mapping.bucketSuffixes;
 			if (mapping.bucketSuffixExclude != null) exclude = mapping.bucketSuffixExclude;
 			if (mapping.bucketPrefixes != null) prefixes = mapping.bucketPrefixes;
@@ -270,7 +288,8 @@ public class S3Properties {
 			if (Util.isEmpty(region, true)) region = S3Util.getSystemPropOrEnvVar("lucee.s3.defaultLocation", null);
 			if (Util.isEmpty(region, true)) region = S3Util.getSystemPropOrEnvVar("lucee.s3.region", null);
 		}
-		target.setBucketSuffix(S3BucketSuffix.create(prefixes, prefixExclude, suffixes, exclude, region));
+		target.setBucketSuffix(S3BucketSuffix.create(prefixes, prefixExclude, suffixes, exclude, region,
+				missingRegion == null ? S3BucketSuffix.MISSING_REGION_DEFAULT : missingRegion.intValue()));
 	}
 
 	@Override
@@ -420,6 +439,7 @@ public class S3Properties {
 			if (prefixes != null) s3.setBucketPrefixes(toRegionMap(eng, prefixes, false));
 			Object prefixExclude = data.get("bucketPrefixExclude", null);
 			if (prefixExclude != null) s3.setBucketPrefixExclude(toExcludeSet(prefixExclude, "bucketPrefixExclude"));
+			setMissingRegion(eng, s3, data);
 			return s3;
 		}
 		catch (Exception e) {
@@ -453,8 +473,17 @@ public class S3Properties {
 		if (prefixes != null) s3.setBucketPrefixes(toRegionMap(eng, prefixes, false));
 		Object prefixExclude = sct.get("bucketPrefixExclude", null);
 		if (prefixExclude != null) s3.setBucketPrefixExclude(toExcludeSet(prefixExclude, "bucketPrefixExclude"));
+		setMissingRegion(eng, s3, sct);
 		return s3;
 
+	}
+
+	private static void setMissingRegion(CFMLEngine eng, S3Properties s3, Struct data) throws S3Exception {
+		Object value = data.get("bucketMappingMissingRegion", null);
+		if (value == null) return;
+		String str = eng.getCastUtil().toString(value, null);
+		if (str == null || Util.isEmpty(str, true)) return;
+		s3.setBucketMappingMissingRegion(S3BucketSuffix.toMissingRegion(str, "bucketMappingMissingRegion"));
 	}
 
 	private static Map<String, String> toRegionMap(CFMLEngine eng, Object value, boolean suffix) throws S3Exception {

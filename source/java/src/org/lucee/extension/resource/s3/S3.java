@@ -92,6 +92,7 @@ import com.amazonaws.services.s3.model.VersionListing;
 
 import lucee.commons.io.log.Log;
 import lucee.commons.io.res.Resource;
+import com.amazonaws.AmazonClientException;
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
 import lucee.loader.util.Util;
@@ -161,6 +162,8 @@ public class S3 {
 	private final Log log;
 	private final Boolean pathStyleAccess;
 	private final Boolean ssl;
+	/** buckets a warning about a missing region was already logged for (LDEV-7147) */
+	private final Set<String> missingRegionWarned = ConcurrentHashMap.newKeySet();
 	private final S3HttpPoolSettings httpPool;
 	private final S3BucketSuffix bucketSuffix;
 
@@ -315,9 +318,27 @@ public class S3 {
 	 */
 	public String toRemoteBucket(String bucketName, String region) throws S3Exception {
 		if (bucketSuffix.isEmpty() || bucketName == null) return bucketName;
-		String remote = bucketSuffix.toRemote(improveBucketName(bucketName), region);
+		String logical = improveBucketName(bucketName);
+		if (bucketSuffix.isRegionMissing(logical, region)) handleMissingRegion(logical);
+		String remote = bucketSuffix.toRemote(logical, region);
 		if (log != null && !remote.equals(bucketName)) log.debug("S3", "bucket [" + bucketName + "] is [" + remote + "] (" + bucketSuffix + ")");
 		return remote;
+	}
+
+	/**
+	 * a mapping is configured, but there is no region for the bucket (LDEV-7147): depending on the
+	 * setting bucketMappingMissingRegion nothing happens, a warning is logged (once per bucket) or an
+	 * exception is thrown
+	 */
+	private void handleMissingRegion(String logicalBucket) throws S3Exception {
+		int mode = bucketSuffix.getMissingRegion();
+		if (mode == S3BucketSuffix.MISSING_REGION_IGNORE) return;
+		if (mode == S3BucketSuffix.MISSING_REGION_ERROR) throw new S3Exception(S3BucketSuffix.missingRegionMessage(logicalBucket));
+		// warn: once per instance and bucket, the set is limited so a flood of bucket names can not fill
+		// the memory (beyond the limit there is no further warning)
+		if (log != null && missingRegionWarned.size() < 1000 && missingRegionWarned.add(logicalBucket)) {
+			log.warn("S3", S3BucketSuffix.missingRegionMessage(logicalBucket));
+		}
 	}
 
 	/**
@@ -390,6 +411,15 @@ public class S3 {
 
 	public String generateURI(String bucketName, String objectName, short uriStyle, boolean secure) throws S3Exception {
 		return generateURIRaw(rb(bucketName), objectName, uriStyle, secure);
+	}
+
+	/**
+	 * @param location region of the call, when set the URL is created without any request (no lookup of
+	 *            the region of the bucket) and the bucket name is mapped for that region, can be null
+	 * @param encode encode the object name for the URL (per path segment, RFC 3986)
+	 */
+	public String generateURI(String bucketName, String objectName, short uriStyle, boolean secure, String location, boolean encode) throws S3Exception {
+		return generateURIRaw(toRemoteBucket(bucketName, location), objectName, uriStyle, secure, location, encode);
 	}
 
 	/**
@@ -1277,41 +1307,128 @@ public class S3 {
 	}
 
 	public String generateURIRaw(String bucketName, String objectName, short uriStyle, boolean secure) throws S3Exception {
+		return generateURIRaw(bucketName, objectName, uriStyle, secure, null, false);
+	}
+
+	/**
+	 * The URL of an object. Without location and encode the result is the same as it always was, the
+	 * new behaviour only applies when asked for (location, encode) or where the result was an
+	 * exception before (a host that does not start with "s3.", a bucket that could not be looked up).
+	 *
+	 * @param bucketName name of the bucket on S3
+	 * @param location region of the call, when set no request is sent to look up the region, can be
+	 *            null
+	 * @param encode encode the object name for the URL (per path segment, RFC 3986)
+	 */
+	public String generateURIRaw(String bucketName, String objectName, short uriStyle, boolean secure, String location, boolean encode) throws S3Exception {
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName, false);
-		HostData hd = toHostData(getHost());
+
+		if (URI_STYLE_S3 == uriStyle) {
+			// pattern S3://bucket-name/key-name
+			return new StringBuilder().append("s3://").append(bucketName).append('/').append(objectName).toString();
+		}
+		if (URI_STYLE_ARN == uriStyle) {
+			// pattern arn:aws:s3:::bucket_name/key_name
+			return new StringBuilder().append("arn:aws:s3:::").append(bucketName).append('/').append(objectName).toString();
+		}
+		if (URI_STYLE_VIRTUAL_HOST != uriStyle && URI_STYLE_PATH != uriStyle) {
+			throw new S3Exception("invalid URI Style definition.");
+		}
+
+		String key = encode ? encodeObjectName(objectName) : objectName;
+		String host = getHost();
+
+		// a host that does not start with "s3." (MinIO, R2, ...), this was an exception before: path style
+		// with the host as is, no request
+		if (!isS3StyleHost(host)) {
+			StringBuilder sb = new StringBuilder();
+			String h = host.trim();
+			while (h.endsWith("/"))
+				h = h.substring(0, h.length() - 1);
+			if (h.indexOf("://") == -1) sb.append(secure && !Boolean.FALSE.equals(ssl) ? "https://" : "http://");
+			return sb.append(h).append('/').append(bucketName).append('/').append(key).toString();
+		}
+
+		HostData hd = toHostData(host);
+		String region = resolveURIRegion(bucketName, location);
 
 		if (URI_STYLE_VIRTUAL_HOST == uriStyle) {
 			// pattern https://bucket-name.s3.Region.amazonaws.com/key-name
 			// example https://my-bucket.s3.us-west-2.amazonaws.com/puppy.png
-			S3Info info = getRaw(bucketName);
-			if (info == null) throw new S3Exception("no accesible bucket with name [" + bucketName + "] ");
-			String region = toString(info.getRegion());
 			return new StringBuilder().append(secure ? "https://" : "http://").append(bucketName).append(".s3.").append(region).append('.').append(hd.domain).append('/')
-					.append(objectName).toString();
+					.append(key).toString();
 		}
-		else if (URI_STYLE_PATH == uriStyle) {
-			// pattern https://s3.Region.amazonaws.com/bucket-name/key-name
-			// example https://s3.us-west-2.amazonaws.com/mybucket/puppy.jpg
-			S3Info info = getRaw(bucketName);
-			if (info == null) throw new S3Exception("no accesible bucket with name [" + bucketName + "] ");
-			String region = toString(info.getRegion());
-			return new StringBuilder().append(secure ? "https://" : "http://").append("s3.").append(region).append('.').append(hd.domain).append('/').append(bucketName).append('/')
-					.append(objectName).toString();
-		}
-		else if (URI_STYLE_S3 == uriStyle) {
-			// pattern S3://bucket-name/key-name
-			return new StringBuilder().append("s3://").append(bucketName).append('/').append(objectName).toString();
-		}
-		else if (URI_STYLE_ARN == uriStyle) {
-
-			// pattern arn:aws:s3:::bucket_name/key_name
-			return new StringBuilder().append("arn:aws:s3:::").append(bucketName).append('/').append(objectName).toString();
-		}
-		else {
-			throw new S3Exception("invalid URI Style definition.");
-		}
+		// pattern https://s3.Region.amazonaws.com/bucket-name/key-name
+		// example https://s3.us-west-2.amazonaws.com/mybucket/puppy.jpg
+		return new StringBuilder().append(secure ? "https://" : "http://").append("s3.").append(region).append('.').append(hd.domain).append('/').append(bucketName).append('/')
+				.append(key).toString();
 	}
+
+	/**
+	 * the region for a URL: the explicit location (no request), else the region of the bucket (lookup,
+	 * as always), when that lookup fails (before: an exception) the region of the mapping or the default
+	 * region of the configuration
+	 */
+	private String resolveURIRegion(String bucketName, String location) throws S3Exception {
+		if (!Util.isEmpty(location, true)) {
+			try {
+				return toString(RegionFactory.getInstance(location.trim()));
+			}
+			catch (S3Exception e) {
+				return location.trim().toLowerCase();
+			}
+		}
+		S3Info info;
+		S3Exception error = null;
+		try {
+			info = getRaw(bucketName);
+		}
+		catch (S3Exception e) {
+			info = null;
+			error = e;
+		}
+		catch (AmazonClientException ace) {
+			// the host can not be reached (unknown host, timeout, ...)
+			info = null;
+			error = new S3Exception(ace.getMessage());
+			error.initCause(ace);
+		}
+		if (info != null) return toString(info.getRegion());
+
+		String fallback = bucketSuffix.getRegion();
+		if (Util.isEmpty(fallback, true)) fallback = defaultRegion;
+		if (!Util.isEmpty(fallback, true)) return fallback;
+		if (error != null) throw error;
+		throw new S3Exception("no accesible bucket with name [" + bucketName + "] ");
+	}
+
+	/** true for hosts like s3.amazonaws.com or s3.eu-central-1.wasabisys.com */
+	private static boolean isS3StyleHost(String host) {
+		return host != null && host.length() > 3 && host.substring(0, 3).equalsIgnoreCase("s3.") && host.indexOf('.', 3) != -1;
+	}
+
+	/**
+	 * encodes an object name for the path of a URL: every segment (between the slashes) is percent
+	 * encoded as UTF-8 (RFC 3986, a space is %20), the slashes stay
+	 */
+	public static String encodeObjectName(String objectName) {
+		if (Util.isEmpty(objectName)) return objectName;
+		StringBuilder sb = new StringBuilder(objectName.length() + 16);
+		byte[] bytes = objectName.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		for (byte b: bytes) {
+			int c = b & 0xFF;
+			if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' || c == '/') {
+				sb.append((char) c);
+			}
+			else {
+				sb.append('%').append(HEX[c >> 4]).append(HEX[c & 0x0F]);
+			}
+		}
+		return sb.toString();
+	}
+
+	private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
 	// https://s3.eu-central-1.wasabisys.com/lucee-ldev0359-43d24e88acb9b5048097f8961fc5b23c/a
 	public List<S3Info> listRaw(boolean recursive, boolean listPseudoFolder) throws S3Exception {

@@ -2600,7 +2600,10 @@
 	<function>
 		<name>S3GenerateURI</name>
 		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3GenerateURI</class>
-		<description>Generates a URI endpoint pointing to the object given. You can provide the endpoint as a bucket/object definition (S3AddACL(bucket:"mybucket",object:"myobject.txt") ) or as a virtual filesystem path (S3AddACL(path:"s3://mybucket/myobject.txt") ).</description>
+		<description>Generates a URI endpoint pointing to the object given. You can provide the endpoint as a bucket/object definition (S3AddACL(bucket:"mybucket",object:"myobject.txt") ) or as a virtual filesystem path (S3AddACL(path:"s3://mybucket/myobject.txt") ).
+		For the types virtualhost and path the region of the bucket is looked up (a request to S3), unless the argument location is set. When the lookup fails and a region is configured (defaultLocation or the region of a bucket name prefix/suffix mapping), that region is used.
+		For a host that does not start with "s3." (MinIO, R2, ...) a path style URL with the host as is is created ([scheme]://[host]/[bucket]/[object]) without any request.
+		The URL is not signed, it only works for objects that can be read publicly, for private objects use S3GeneratePresignedURL.</description>
 		<argument>
 			<name>bucketNameOrPath</name>
 			<alias>bucket,bucketName,path</alias>
@@ -2700,8 +2703,75 @@
 			<default>0</default>
 			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. 0 (default) means no limit per call.</description>
 	    </argument>
+		<argument>
+			<name>location</name>
+			<alias>region</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Region of the bucket (for example "eu-west-1"). When set, the URL is created without any request to S3 (no lookup of the region of the bucket) and a bucket name prefix/suffix mapping uses this region.</description>
+	    </argument>
+		<argument>
+			<name>encode</name>
+			<alias>encodeObjectName</alias>
+			<type>boolean</type>
+			<required>No</required>
+			<default>false</default>
+			<description>Encode the object name for the URL (UTF-8, RFC 3986, every part between the slashes, a space becomes %20). Only applies to the types virtualhost and path. Default false: the object name is used as is (same result as before this argument existed).</description>
+	    </argument>
 		<return>
 			<type>string</type>
+		</return>
+	</function>
+	<function>
+		<name>S3ResolveBucket</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3ResolveBucket</class>
+		<description>Returns the name of the bucket on S3 and the region the extension uses for a bucket name used in the code (bucket name prefix/suffix per region, see bucketPrefixes / bucketSuffixes). Sends no request to S3 and needs no credentials.
+		Returns a struct with the keys:
+		- bucket: the bucket name as passed
+		- remoteBucket: the bucket name sent to S3 (prefix + bucket + suffix, or the same as bucket)
+		- region: the region used for the mapping (location, else the configured region, else empty)
+		- prefix / suffix: the prefix / suffix applied, empty if none
+		- mapped: true if remoteBucket differs from bucket
+		- excluded: true if the bucket is on an exclude list (bucketPrefixExclude / bucketSuffixExclude)
+		- mappingActive: true if a prefix or a suffix is configured at all
+		- regionMissing: true if a mapping would apply to the bucket, but there is no region (see the setting bucketMappingMissingRegion)</description>
+		<argument>
+			<name>bucketNameOrPath</name>
+			<alias>bucket,bucketName,path</alias>
+			<type>string</type>
+			<required>Yes</required>
+			<description>The bucket name used in the code or a virtual filesystem path (example "s3://mybucket/myobject.txt").</description>
+	    </argument>
+		<argument>
+			<name>location</name>
+			<alias>region</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Region of the call, overrules the configured region (same as the argument location of S3Write).</description>
+	    </argument>
+		<argument>
+			<name>accessKeyId</name>
+			<alias>accessKey,awsAccessKeyId,awsAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 accessKeyId, only selects the configuration (no request is sent).</description>
+	    </argument>
+		<argument>
+			<name>secretAccessKey</name>
+			<alias>secretkey,awsSecretkey,awsSecretAccessKey</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>S3 secretAccessKey, only selects the configuration (no request is sent).</description>
+	    </argument>
+		<argument>
+			<name>host</name>
+			<alias>provider,server</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>The hostname of the S3-compatible provider, only selects the configuration (no request is sent).</description>
+	    </argument>
+		<return>
+			<type>struct</type>
 		</return>
 	</function>
 		<!-- S3GetApplicationSettings -->

@@ -87,6 +87,7 @@ component {
 | `LUCEE_S3_BUCKETPREFIXEXCLUDE` | `lucee.s3.bucketprefixexclude`  | Comma separated bucket names (or `prefix*`) that never get a prefix |
 | `LUCEE_S3_LISTUPLOADSPAGESIZE` | `lucee.s3.listUploadsPageSize` | Rows per request of `s3ListMultipartUploads` (default: 1000) |
 | `LUCEE_S3_LISTPARTSPAGESIZE`  | `lucee.s3.listPartsPageSize`     | Rows per request of `s3ListParts` (default: 1000) |
+| `LUCEE_S3_BUCKETMAPPINGMISSINGREGION` | `lucee.s3.bucketmappingmissingregion` | `ignore`, `warn` (default) or `error`: what happens when a bucket prefix/suffix is configured but no region is known (see [Bucket Mapping without a Region](#bucket-mapping-without-a-region)) |
 
 Pool messages are written to the S3 log channel (`s3` or `application`). When the pool is exhausted you get an ERROR with `Timeout waiting for connection from pool`; high utilization logs WARN at most once per minute.
 
@@ -208,6 +209,8 @@ url = s3generatePresignedUrl(bucket="my-bucket", object="hello.txt", expire=date
 // signed request headers: the client must send exactly these headers with the PUT
 url = s3generatePresignedUrl(bucket="my-bucket", object="upload.png", httpMethod="PUT", expire=dateAdd("n", 15, now()), headers={ "Content-Type": "image/png", "x-amz-meta-owner": "42" }, acl="bucket-owner-full-control");
 uri = s3generateUri("my-bucket", "hello.txt");
+uri = s3generateUri(bucket="my-bucket", object="reports/2026 Q1.pdf", location="eu-west-1", encode=true); // no request: https://my-bucket.s3.eu-west-1.amazonaws.com/reports/2026%20Q1.pdf
+info = s3ResolveBucket("my-bucket"); // bucket name and region the extension uses, no request (see Bucket Mapping without a Region)
 ```
 
 ### Multipart Uploads
@@ -243,6 +246,7 @@ parts   = s3ListParts(bucket="my-bucket", objectName="videos/big.mp4", uploadId=
 With temporary credentials (instance or task role, `AWS_SESSION_TOKEN`) the part URLs carry the session token and stop working when that session expires, independent of `expire`; create the part URLs shortly before they are used. All functions of one upload must address the same bucket and region (same `location`).
 
 An upload that is never completed or aborted keeps its parts on S3. Abort uploads you no longer need, list them with `s3ListMultipartUploads`, and add a bucket lifecycle rule with `AbortIncompleteMultipartUpload` (for example after 7 days) as a safety net.
+`s3GenerateURI()` returns an unsigned URL, it only works for objects that can be read publicly (use `s3GeneratePresignedURL()` for private objects). For the types `virtualhost` and `path` it looks up the region of the bucket, unless `location` is passed. With `encode=true` the object name is encoded for the URL (default `false`, the name is used as is). For a host that does not start with `s3.` (MinIO, R2, ...) it returns a path style URL `[scheme]://[host]/[bucket]/[object]`. A bucket name with a dot in a `virtualhost` URL does not match the TLS certificate of AWS, use `type="path"` for such buckets.
 
 ## Bucket Name Suffix per Region (DR failover)
 
@@ -346,6 +350,37 @@ The prefix works exactly like the suffix:
 * The prefix is added once, code always uses the logical name.
 
 **Prefix and suffix together:** when a region has both, the bucket on S3 is `prefix + bucket + suffix`. With `bucketPrefixes = { "us-west-2": "livestock-" }` and `bucketSuffixes = { "us-west-2": "-dr" }` the bucket `susi` is `livestock-susi-dr`. Bucket listings only show buckets that have the prefix and the suffix of the effective region (apart from the buckets in the exclude lists), with the logical name.
+
+## Bucket Mapping without a Region
+
+The prefix and the suffix are selected by the region of the call. When a prefix or a suffix is configured, but there is no region (no `location` argument, no `defaultLocation`, no `LUCEE_S3_LOCATION` / `LUCEE_S3_DEFAULTLOCATION` / `LUCEE_S3_REGION`), the bucket name can not be mapped and the name as used in the code is sent to S3. The setting `bucketMappingMissingRegion` defines what happens then:
+
+| Value | Behaviour |
+|-------|-----------|
+| `ignore` | the unmapped name is used, no message |
+| `warn` (default) | the unmapped name is used, a warning is written to the S3 log once per bucket |
+| `error` | every function and every `s3://` access to such a bucket throws an exception before any request is sent (recommended for production) |
+
+```javascript
+this.s3.bucketMappingMissingRegion = "error"; // also this.vfs.s3 and this.vfs.s3.<mapping>
+```
+
+```bash
+LUCEE_S3_BUCKETMAPPINGMISSINGREGION=error
+```
+
+A configured region that has no entry in the map is not a missing region: the bucket of that region has no prefix/suffix, nothing is logged. Buckets on the exclude lists are never reported.
+
+How the mapping chooses the bucket: the region is the `location` argument of the call, else the configured region (`defaultLocation` of the mapping or of `this.s3`, then `LUCEE_S3_LOCATION`, `LUCEE_S3_DEFAULTLOCATION`, `LUCEE_S3_REGION`). The bucket on S3 is prefix + bucket + suffix of that region.
+
+`s3ResolveBucket()` shows what the extension does with a bucket name, without sending a request and without credentials:
+
+```javascript
+info = s3ResolveBucket("invoices");
+// { bucket:"invoices", remoteBucket:"invoices-dr", region:"eu-central-1", prefix:"", suffix:"-dr",
+//   mapped:true, excluded:false, mappingActive:true, regionMissing:false }
+info = s3ResolveBucket(bucket="invoices", location="eu-west-1"); // for another region
+```
 
 ---
 
