@@ -17,7 +17,7 @@ public class S3GeneratePresignedURL extends S3Function {
 
 	@Override
 	protected int argumentCount() {
-		return 20;
+		return 24;
 	}
 
 	@Override
