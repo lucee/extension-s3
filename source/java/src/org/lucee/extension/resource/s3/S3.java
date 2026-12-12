@@ -1340,6 +1340,7 @@ public class S3 {
 			return scheme + "://s3." + region + "." + domain + "/" + remoteBucket + "/";
 		}
 		return scheme + "://" + remoteBucket + ".s3." + region + "." + domain + "/";
+	}
 
 	private static boolean isResponseHeaderOverride(String lcName) {
 		return ResponseHeaderOverrides.RESPONSE_HEADER_CACHE_CONTROL.equals(lcName) || ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_DISPOSITION.equals(lcName)
