@@ -30,16 +30,6 @@ public class S3Delete extends S3Function {
 
 	public static Object call(PageContext pc, String bucketName, String objectName, boolean force, String accessKeyId, String secretAccessKey, String host, double timeout,
 			boolean ignoreMissing) throws PageException {
-		return call(pc, bucketName, objectName, force, accessKeyId, secretAccessKey, host, timeout, ignoreMissing, true);
-	}
-
-	/**
-	 * @param listFirst false = delete the exact key with a single DeleteObject request, without listing the
-	 *            bucket first (needs only s3:DeleteObject). With true (default) the bucket is listed first;
-	 *            if the listing is denied (403) the exact key is deleted anyway.
-	 */
-	public static Object call(PageContext pc, String bucketName, String objectName, boolean force, String accessKeyId, String secretAccessKey, String host, double timeout,
-			boolean ignoreMissing, boolean listFirst) throws PageException {
 
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
 		// for backward compatibility, when host was not existing
@@ -50,7 +40,7 @@ public class S3Delete extends S3Function {
 		try {
 			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			if (Util.isEmpty(objectName, true)) s3.delete(bucketName, force, ignoreMissing);
-			else s3.delete(bucketName, objectName, force, ignoreMissing, listFirst);
+			else s3.delete(bucketName, objectName, force, ignoreMissing);
 			return null;
 		}
 		catch (Exception e) {
@@ -157,7 +147,7 @@ public class S3Delete extends S3Function {
 
 	@Override
 	protected int argumentCount() {
-		return 10;
+		return 9;
 	}
 
 	@Override
@@ -166,14 +156,12 @@ public class S3Delete extends S3Function {
 		Cast cast = engine.getCastUtil();
 		// an array of objects: delete all of them in one call
 		if (args.length >= 2 && engine.getDecisionUtil().isArray(args[1])) {
-			if (args.length > 10) throw engine.getExceptionUtil().createFunctionException(pc, "S3Delete", 1, 10, args.length);
+			if (args.length > 9) throw engine.getExceptionUtil().createFunctionException(pc, "S3Delete", 1, 9, args.length);
 			// force (3) and ignoreMissing (8) have no meaning for single objects, a missing object is deleted by definition
 			return call(pc, cast.toString(args[0]), args[1], args.length > 3 ? cast.toString(args[3], null) : null, args.length > 4 ? cast.toString(args[4], null) : null,
 					args.length > 5 ? cast.toString(args[5], null) : null, args.length > 6 && args[6] != null ? cast.toDoubleValue(args[6]) : 0,
 					args.length > 8 && args[8] != null && cast.toBooleanValue(args[8]));
 		}
-		if (args.length == 10) return call(pc, cast.toString(args[0]), cast.toString(args[1]), cast.toBooleanValue(args[2]), cast.toString(args[3]), cast.toString(args[4]),
-				cast.toString(args[5]), cast.toDoubleValue(args[6]), args[7] != null && cast.toBooleanValue(args[7]), args[9] == null || cast.toBooleanValue(args[9]));
 		if (args.length == 9) return call(pc, cast.toString(args[0]), cast.toString(args[1]), cast.toBooleanValue(args[2]), cast.toString(args[3]), cast.toString(args[4]),
 				cast.toString(args[5]), cast.toDoubleValue(args[6]), args[7] != null && cast.toBooleanValue(args[7]));
 		if (args.length == 8) return call(pc, cast.toString(args[0]), cast.toString(args[1]), cast.toBooleanValue(args[2]), cast.toString(args[3]), cast.toString(args[4]),
@@ -189,6 +177,6 @@ public class S3Delete extends S3Function {
 		if (args.length == 2) return call(pc, cast.toString(args[0]), cast.toString(args[1]), true, null, null, null, 0);
 		if (args.length == 1) return call(pc, cast.toString(args[0]), null, true, null, null, null, 0);
 
-		throw engine.getExceptionUtil().createFunctionException(pc, "S3Delete", 1, 10, args.length);
+		throw engine.getExceptionUtil().createFunctionException(pc, "S3Delete", 1, 9, args.length);
 	}
 }
