@@ -1354,6 +1354,13 @@
 			<description>Only used if objectName is an array. If true an exception is thrown (after all objects were processed) when at least one object could not be deleted. By default the errors are returned in the result.</description>
 	    </argument>
 		<argument>
+			<name>listFirst</name>
+			<type>boolean</type>
+			<required>No</required>
+			<default>true</default>
+			<description>Only used if objectName is a single object name. By default (true) the bucket is listed first, to find the object itself, a folder marker and the children of a folder (needed for force and for the "not found" check). That needs the permission s3:ListBucket. If the listing is denied (403) the exact key is deleted with a single DeleteObject request instead (force has no effect then, children of a folder are not deleted; with ignoreMissing=false a HEAD request is tried to throw "not found", a HEAD that is denied is ignored). With false the listing is skipped and the exact key is deleted right away with a single DeleteObject request: one request less per delete, and it needs only s3:DeleteObject. force has no effect then, and a "directory" is only deleted if the key of its folder marker (ending with a slash) is passed.</description>
+	    </argument>
+		<argument>
 			<name>cacheTimeout</name>
 			<type>number</type>
 			<required>No</required>

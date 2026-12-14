@@ -600,6 +600,14 @@ public class S3 {
 	}
 
 	/**
+	 * @param listFirst false = delete the exact key with a single DeleteObject request, without listing
+	 *            the bucket first (needs no s3:ListBucket)
+	 */
+	public void delete(String bucketName, String objectName, boolean force, boolean ignoreMissing, boolean listFirst) throws S3Exception {
+		deleteRaw(rb(bucketName), objectName, force, ignoreMissing, listFirst);
+	}
+
+	/**
 	 * deletes several objects, the requests are sent in batches of 1000 keys (the maximum of the
 	 * DeleteObjects operation of S3)
 	 * 
@@ -2155,6 +2163,19 @@ public class S3 {
 	 *            DeleteObject operation of S3 itself
 	 */
 	public void deleteRaw(String bucketName, String objectName, boolean force, boolean ignoreMissing) throws S3Exception {
+		deleteRaw(bucketName, objectName, force, ignoreMissing, true);
+	}
+
+	/**
+	 * @param ignoreMissing if true, an object (or bucket) that does not exist is not an error, like the
+	 *            DeleteObject operation of S3 itself
+	 * @param listFirst true (default) lists the bucket first, to find the key itself, a folder marker and
+	 *            the children of a folder. If the listing is denied (403) the exact key is deleted with a
+	 *            single DeleteObject request instead. false skips the listing and deletes the exact key
+	 *            right away (needs only s3:DeleteObject); force has no effect then, children of a folder
+	 *            are not deleted.
+	 */
+	public void deleteRaw(String bucketName, String objectName, boolean force, boolean ignoreMissing, boolean listFirst) throws S3Exception {
 		if (Util.isEmpty(objectName, true)) {
 			deleteRaw(bucketName, force, ignoreMissing);
 			return;
@@ -2166,10 +2187,25 @@ public class S3 {
 		String nameDir = improveObjectName(objectName, true);
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
+			if (!listFirst) {
+				deleteExact(client, bucketName, objectName, ignoreMissing);
+				return;
+			}
 			boolean matchFile = false;
 			boolean matchDir = false;
 			boolean matchKids = false;
-			ObjectListing objects = client.listObjects(bucketName, nameFile);
+			ObjectListing objects;
+			try {
+				objects = client.listObjects(bucketName, nameFile);
+			}
+			catch (AmazonServiceException ase) {
+				if (ase.getStatusCode() != 403) throw ase;
+				// not allowed to list the bucket (no s3:ListBucket): the exact key can still be deleted with
+				// s3:DeleteObject only
+				if (log != null) log.debug("S3", "listing [" + bucketName + "/" + nameFile + "] is denied (" + ase.getErrorCode() + "), falling back to a DeleteObject for the exact key");
+				deleteExact(client, bucketName, objectName, ignoreMissing);
+				return;
+			}
 			List<KeyVersion> matches = new ArrayList<>();
 			if (objects != null && objects.getObjectSummaries() != null) {
 				int sum = 0;
@@ -2237,6 +2273,37 @@ public class S3 {
 		finally {
 			flushExists(bucketName, objectName);
 			client.release();
+		}
+	}
+
+	/**
+	 * Deletes the exact key with a single DeleteObject request, without listing the bucket. Used when
+	 * the listing is denied or skipped (listFirst=false). The "is it a folder / is it empty" checks of
+	 * the normal delete need the listing, so only the key itself is deleted.
+	 */
+	private void deleteExact(AmazonS3Client client, String bucketName, String objectName, boolean ignoreMissing) throws S3Exception {
+		try {
+			if (!ignoreMissing) {
+				// DeleteObject does not fail for a missing key, so check with a HEAD (needs s3:GetObject). A HEAD
+				// that is denied (403) can't tell, S3 also answers 403 for a missing key without s3:ListBucket:
+				// delete anyway.
+				try {
+					client.getObjectMetadata(bucketName, objectName);
+				}
+				catch (AmazonServiceException ase) {
+					if (isNotFound(ase)) throw notFound("can't delete file/directory " + bucketName + "/" + objectName + ", file/directory does not exist", bucketName, objectName);
+					if (ase.getStatusCode() != 403) throw ase;
+					if (log != null) log.debug("S3", "can't check if [" + bucketName + "/" + objectName + "] exists (" + ase.getErrorCode() + "), deleting anyway");
+				}
+			}
+			client.deleteObject(bucketName, objectName);
+			if (log != null) log.debug("S3", "deleted object [" + bucketName + "/" + objectName + "] (exact key, without listing)");
+		}
+		catch (AmazonServiceException se) {
+			throw toS3Exception(se);
+		}
+		finally {
+			flushExists(bucketName, objectName);
 		}
 	}
 
