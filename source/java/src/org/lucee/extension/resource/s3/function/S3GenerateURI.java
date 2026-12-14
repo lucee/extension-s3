@@ -17,7 +17,7 @@ public class S3GenerateURI extends S3Function {
 
 	@Override
 	protected int argumentCount() {
-		return 8;
+		return 10;
 	}
 
 	@Override
