@@ -2248,7 +2248,19 @@ public class S3 {
 			boolean matchFile = false;
 			boolean matchDir = false;
 			boolean matchKids = false;
-			ObjectListing objects = client.listObjects(bucketName, nameFile);
+			ObjectListing objects;
+			try {
+				objects = client.listObjects(bucketName, nameFile);
+			}
+			catch (AmazonServiceException ase) {
+				if (ase.getStatusCode() != 403) throw ase;
+				// not allowed to list the bucket (no s3:ListBucket): the exact key can still be deleted with
+				// s3:DeleteObject only. The "is it a folder / is it empty" checks need the listing, so only the
+				// key itself is deleted.
+				if (log != null) log.debug("S3", "listing [" + bucketName + "/" + nameFile + "] is denied (" + ase.getErrorCode() + "), falling back to a DeleteObject for the exact key");
+				client.deleteObject(bucketName, objectName);
+				return;
+			}
 			List<KeyVersion> matches = new ArrayList<>();
 			if (objects != null && objects.getObjectSummaries() != null) {
 				int sum = 0;
