@@ -2683,6 +2683,21 @@
 			<description>Lifetime in milliseconds of the cache the extension keeps for metadata, existence checks, listings and ACLs (not the lifetime of the S3 client, which is fixed at 10 minutes, and not a request timeout, see requestTimeout). If not set (-1, the default), the application setting this.s3.cache, the system property / environment variable lucee.s3.cache or 10000 is used. cacheTimeout and cache take precedence.</description>
 	    </argument>
 		<argument>
+			<name>location</name>
+			<alias>region</alias>
+			<type>string</type>
+			<required>No</required>
+			<description>Region of the bucket (for example "eu-west-1"). When set, the URL is created without any request to S3 (no lookup of the region of the bucket) and a bucket name prefix/suffix mapping uses this region.</description>
+	    </argument>
+		<argument>
+			<name>encode</name>
+			<alias>encodeObjectName</alias>
+			<type>boolean</type>
+			<required>No</required>
+			<default>false</default>
+			<description>Encode the object name for the URL (UTF-8, RFC 3986, every part between the slashes, a space becomes %20). Only applies to the types virtualhost and path. Default false: the object name is used as is (same result as before this argument existed).</description>
+	    </argument>
+		<argument>
 			<name>cacheTimeout</name>
 			<type>number</type>
 			<required>No</required>
@@ -2702,21 +2717,6 @@
 			<required>No</required>
 			<default>0</default>
 			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. 0 (default) means no limit per call.</description>
-	    </argument>
-		<argument>
-			<name>location</name>
-			<alias>region</alias>
-			<type>string</type>
-			<required>No</required>
-			<description>Region of the bucket (for example "eu-west-1"). When set, the URL is created without any request to S3 (no lookup of the region of the bucket) and a bucket name prefix/suffix mapping uses this region.</description>
-	    </argument>
-		<argument>
-			<name>encode</name>
-			<alias>encodeObjectName</alias>
-			<type>boolean</type>
-			<required>No</required>
-			<default>false</default>
-			<description>Encode the object name for the URL (UTF-8, RFC 3986, every part between the slashes, a space becomes %20). Only applies to the types virtualhost and path. Default false: the object name is used as is (same result as before this argument existed).</description>
 	    </argument>
 		<return>
 			<type>string</type>
