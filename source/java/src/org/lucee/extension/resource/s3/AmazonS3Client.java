@@ -218,7 +218,7 @@ public class AmazonS3Client {
 	/**
 	 * the SDK client and the HTTP client it uses, they are created, retired and closed together
 	 */
-	static final class Inner {
+	public static final class Inner {
 		final S3Client s3;
 		final SdkHttpClient http;
 
@@ -230,6 +230,13 @@ public class AmazonS3Client {
 		/** same as close(), the name the tests of LDEV-7004 use */
 		public void shutdown() {
 			close();
+		}
+
+		/** used by the tests of LDEV-7004 to see if the client is shut down (a request fails with "Connection pool shut down") */
+		public ObjectMetadata getObjectMetadata(String bucketName, String key) {
+			software.amazon.awssdk.services.s3.model.HeadObjectResponse r = s3
+					.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucketName).key(key).build());
+			return ObjectMetadata.fromHeaders(r.sdkHttpResponse().headers());
 		}
 
 		void close() {
