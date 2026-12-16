@@ -65,6 +65,9 @@ import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.model.ObjectVersion;
 import software.amazon.awssdk.services.s3.model.ListObjectVersionsRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectVersionsResponse;
@@ -932,7 +935,7 @@ public class S3 {
 		if (log != null) log.debug("S3", "get info [" + bucketName + "/" + objectName + "]");
 		S3Info info = getRaw(bucketName, objectName);
 		if (info instanceof StorageObjectWrapper) {
-			return fixBackBlazeBug(((StorageObjectWrapper) info).getStorageObject(), bucketName);
+			return ((StorageObjectWrapper) info).getStorageObject();
 		}
 		return null;
 	}
@@ -1796,10 +1799,11 @@ public class S3 {
 						AmazonS3Client client = getAmazonS3(null, null);
 						try {
 							if (log != null) log.debug("S3", "list buckets ");
-							for (Bucket b: client.listBuckets()) {
+							ListBucketsResponse buckets = listBuckets(client);
+							for (Bucket b: buckets.buckets()) {
 								// TOD is there a more direct way?
-								if (b.getName().equals(bucketName)) {
-									_list.put("", new S3BucketWrapper(this, b, cachedAt, log));
+								if (b.name().equals(bucketName)) {
+									_list.put("", new S3BucketWrapper(this, b, buckets.owner(), cachedAt, log));
 									break outer;
 								}
 							}
@@ -1811,28 +1815,22 @@ public class S3 {
 					}
 				}
 				AmazonS3Client client = getAmazonS3(bucketName, null);
-				ListObjectsRequest lor = new ListObjectsRequest();
-				lor.setBucketName(bucketName);
-				if (hasObjName) lor.setPrefix(nameFile);
-				// lor.setMaxKeys(100);
-
-				ObjectListing list = client.listObjects(lor);
+				ListObjectsV2Request.Builder lor = ListObjectsV2Request.builder().bucket(bucketName).fetchOwner(true);
+				if (hasObjName) lor.prefix(nameFile);
+				ListObjectsV2Response list = listObjects(client, lor);
 				try {
-					if (list != null && list.getObjectSummaries() != null) {
+					{
 						int sum = 0;
 						while (true) {
-							List<S3Object> kids = list.getObjectSummaries();
+							List<S3Object> kids = list.contents();
 							sum += kids.size();
 							if (sum >= warnThreshold) logThreshold(sum, bucketName + "/" + nameFile);
 							StorageObjectWrapper tmp;
 							String name;
 							for (S3Object kid: kids) {
-								fixBackBlazeBug(kid, bucketName);
-								name = kid.getKey();
-
-								tmp = new StorageObjectWrapper(this, kid, cachedAt, log);
-
-								if (!hasObjName || name.equals(nameFile) || name.startsWith(nameDir)) _list.put(kid.getKey(), tmp);
+								name = kid.key();
+								tmp = new StorageObjectWrapper(this, bucketName, kid, cachedAt, log);
+								if (!hasObjName || name.equals(nameFile) || name.startsWith(nameDir)) _list.put(kid.key(), tmp);
 								cache.exists.put(toKey(bucketName, name), tmp);
 								cache.harakiri.touch();
 								int index;
@@ -1848,8 +1846,8 @@ public class S3 {
 								_list.clear();
 							}
 
-							if (list.isTruncated()) {
-								list = client.listNextBatchOfObjects(list);
+							if (Boolean.TRUE.equals(list.isTruncated())) {
+								list = listObjects(client, lor.continuationToken(list.nextContinuationToken()));
 							}
 							else {
 								break;
@@ -1888,11 +1886,6 @@ public class S3 {
 		return list;
 	}
 
-	private S3Object fixBackBlazeBug(S3Object kid, String bucketName) {
-		// the method getBucketName does not deliver the bucket name
-		if (kid != null && Util.isEmpty(kid.getBucketName()) && !Util.isEmpty(bucketName)) kid.setBucketName(bucketName);
-		return kid;
-	}
 
 	private String toKey(String bucketName, String objectName) throws S3Exception {
 		if (objectName == null) objectName = "";
@@ -1949,7 +1942,7 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try { // delete the content of the bucket
 				// in case bucket does not exist, it will throw an error
-			client.listObjects(bucketName, "sadasdsadasdasasdasd");
+			listObjects(client, ListObjectsV2Request.builder().bucket(bucketName).prefix("sadasdsadasdasasdasd"));
 			if (log != null) log.debug("S3", "list objects  for [" + bucketName + "/sadasdsadasdasasdasd]");
 			cache.existBuckets.put(bucketName, new S3BucketExists(bucketName, now, true));
 			return true;
@@ -1996,7 +1989,7 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
 			if (log != null) log.debug("S3", "get meta data [" + bucketName + "/" + objectName + "]");
-			return client.getObjectMetadata(bucketName, objectName).getContentType();
+			return headObject(client, bucketName, objectName, null).contentType();
 		}
 		finally {
 			client.release();
@@ -2024,20 +2017,16 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
 			long cachedAt = System.currentTimeMillis();
-			ObjectListing objects = null;
+			ListObjectsV2Response objects = null;
 			try {
-
-				ListObjectsRequest lor = new ListObjectsRequest();
-				lor.setBucketName(bucketName);
-				lor.setPrefix(nameFile);
-				lor.setMaxKeys(100);
+				ListObjectsV2Request.Builder lor = ListObjectsV2Request.builder().bucket(bucketName).prefix(nameFile).maxKeys(100).fetchOwner(true);
 
 				if (log != null) log.debug("S3", "list objects (max:100)  for [" + bucketName + "/" + nameFile + "]");
-				objects = client.listObjects(lor);
+				objects = listObjects(client, lor);
 			}
 			catch (Exception e) {
-				if (e instanceof AmazonS3Exception) {
-					AmazonS3Exception ase = (AmazonS3Exception) e;
+				if (e instanceof AwsServiceException) {
+					AwsServiceException ase = (AwsServiceException) e;
 					if ("NoSuchBucket".equals(errorCode(ase)) || ase.statusCode() == 404) return null;
 				}
 				// LDEV-6680 any other problem (pool timeout, no response, ...) does not mean the object is missing,
@@ -2047,7 +2036,7 @@ public class S3 {
 			}
 
 			/* Recursively delete all the objects inside given bucket */
-			if (objects == null || objects.getObjectSummaries() == null || objects.getObjectSummaries().size() == 0) {
+			if (objects == null || objects.contents().isEmpty()) {
 				cache.exists.put(toKey(bucketName, objectName), new NotExisting(bucketName, objectName, cachedAt, log)); // we do not return this, we just store it to cache that
 																															// it
 				// does
@@ -2058,13 +2047,12 @@ public class S3 {
 			S3Object stoObj = null;
 			int count = 0;
 			// while (true) {
-			for (S3Object summary: objects.getObjectSummaries()) {
-				fixBackBlazeBug(summary, bucketName);
+			for (S3Object summary: objects.contents()) {
 				count++;
 				// direct match
-				targetName = summary.getKey();
+				targetName = summary.key();
 				if (nameFile.equals(targetName) || nameDir.equals(targetName)) {
-					cache.exists.put(toKey(bucketName, nameFile), info = new StorageObjectWrapper(this, stoObj = summary, cachedAt, log));
+					cache.exists.put(toKey(bucketName, nameFile), info = new StorageObjectWrapper(this, bucketName, stoObj = summary, cachedAt, log));
 					cache.harakiri.touch();
 				}
 				// pseudo directory (only when there is no exact key match for the requested path)
@@ -2074,8 +2062,8 @@ public class S3 {
 				}
 
 				// set the value to exist when not a match
-				if (!(stoObj != null && stoObj.equals(summary))) {
-					cache.exists.put(toKey(bucketName, summary.getKey()), new StorageObjectWrapper(this, summary, cachedAt, log));
+				if (stoObj != summary) {
+					cache.exists.put(toKey(bucketName, summary.key()), new StorageObjectWrapper(this, bucketName, summary, cachedAt, log));
 					cache.harakiri.touch();
 				}
 				// set all the parents when not exist
@@ -2147,18 +2135,18 @@ public class S3 {
 		try {
 			if (force) {
 				clearRaw(bucketName, 0);
-				client.deleteBucket(bucketName);
+				deleteBucket(client, bucketName);
 				if (log != null) log.debug("S3", "deleted bucket [" + bucketName + "]");
 			}
 			else {
-				client.deleteBucket(bucketName);
+				deleteBucket(client, bucketName);
 				flushExists(bucketName, true);
 				if (log != null) log.debug("S3", "deleted bucket [" + bucketName + "]");
 			}
 
 		}
 		catch (AwsServiceException se) {
-			if (ignoreMissing && "NoSuchBucket".equals(se.getErrorCode())) return;
+			if (ignoreMissing && "NoSuchBucket".equals(errorCode(se))) return;
 			throw toS3Exception(se);
 		}
 		catch (S3Exception se) {
@@ -2194,9 +2182,10 @@ public class S3 {
 			boolean matchFile = false;
 			boolean matchDir = false;
 			boolean matchKids = false;
-			ObjectListing objects;
+			ListObjectsV2Request.Builder lor = ListObjectsV2Request.builder().bucket(bucketName).prefix(nameFile);
+			ListObjectsV2Response objects;
 			try {
-				objects = client.listObjects(bucketName, nameFile);
+				objects = listObjects(client, lor);
 			}
 			catch (AwsServiceException ase) {
 				if (ase.statusCode() != 403) throw ase;
@@ -2204,31 +2193,30 @@ public class S3 {
 				// s3:DeleteObject only. The "is it a folder / is it empty" checks need the listing, so only the
 				// key itself is deleted.
 				if (log != null) log.debug("S3", "listing [" + bucketName + "/" + nameFile + "] is denied (" + errorCode(ase) + "), falling back to a DeleteObject for the exact key");
-				client.deleteObject(bucketName, objectName);
+				deleteObject(client, bucketName, objectName, null);
 				return;
 			}
 			List<ObjectIdentifier> matches = new ArrayList<>();
-			if (objects != null && objects.getObjectSummaries() != null) {
+			if (objects != null) {
 				int sum = 0;
 				List<S3Object> summeries;
 				while (true) {
-					summeries = objects.getObjectSummaries();
+					summeries = objects.contents();
 					sum += summeries.size();
 					if (sum >= warnThreshold) logThreshold(sum, bucketName + "/" + nameFile);
 					for (S3Object summary: summeries) {
-						fixBackBlazeBug(summary, bucketName);
-						if (summary.getKey().equals(nameFile)) {
+						if (summary.key().equals(nameFile)) {
 							matchFile = true;
-							matches.add(new ObjectIdentifier(summary.getKey()));
+							matches.add(ObjectIdentifier.builder().key(summary.key()).build());
 						}
-						else if (summary.getKey().startsWith(nameDir)) {
-							if (summary.getKey().length() == nameDir.length()) matchDir = true;
+						else if (summary.key().startsWith(nameDir)) {
+							if (summary.key().length() == nameDir.length()) matchDir = true;
 							else matchKids = true;
-							matches.add(new ObjectIdentifier(summary.getKey()));
+							matches.add(ObjectIdentifier.builder().key(summary.key()).build());
 						}
 					}
-					if (objects.isTruncated()) {
-						objects = client.listNextBatchOfObjects(objects);
+					if (Boolean.TRUE.equals(objects.isTruncated())) {
+						objects = listObjects(client, lor.continuationToken(objects.nextContinuationToken()));
 					}
 					else {
 						break;
@@ -2257,7 +2245,7 @@ public class S3 {
 					// clear cache, for every key, also the ones that failed (we do not know their state)
 					if (matches.size() > DELETE_FLUSH_KEYS_MAX) flushExists(bucketName, false);
 					else for (ObjectIdentifier kv: matches) {
-						flushExists(bucketName, kv.getKey());
+						flushExists(bucketName, kv.key());
 					}
 					flushExists(bucketName, objectName);
 				}
@@ -2311,31 +2299,31 @@ public class S3 {
 		for (int from = 0; from < all.size(); from += DELETE_BATCH_SIZE) {
 			List<ObjectIdentifier> batch = all.subList(from, Math.min(from + DELETE_BATCH_SIZE, all.size()));
 			Set<String> failed = new HashSet<>();
-			try {
-				requests++;
-				client.deleteObjects(new DeleteObjectsRequest(bucketName).withKeys(new ArrayList<>(batch)).withQuiet(true));
-			}
-			catch (MultiObjectDeleteException mode) {
-				for (DeleteError de: mode.getErrors()) {
-					String key = improveObjectName(de.getKey());
-					String versionId = Util.isEmpty(de.getVersionId(), true) ? null : de.getVersionId();
+			requests++;
+			DeleteObjectsRequest req = DeleteObjectsRequest.builder().bucket(bucketName).delete(d -> d.objects(batch).quiet(true)).overrideConfiguration(ovr()).build();
+			DeleteObjectsResponse rsp = client.call(c -> c.deleteObjects(req));
+			// like SDK v1 the keys that could not be deleted are reported, the request itself did not fail
+			if (!rsp.errors().isEmpty()) {
+				for (S3Error de: rsp.errors()) {
+					String key = improveObjectName(de.key());
+					String versionId = Util.isEmpty(de.versionId(), true) ? null : de.versionId();
 					// not every server reports the version id, if only one version of the key was requested we know it
 					if (versionId == null) {
 						int matches = 0;
 						for (ObjectIdentifier kv: batch) {
-							if (kv.getKey().equals(key)) {
-								versionId = kv.getVersion();
+							if (kv.key().equals(key)) {
+								versionId = kv.versionId();
 								matches++;
 							}
 						}
 						if (matches != 1) versionId = null;
 					}
 					failed.add(deleteId(key, versionId));
-					result.getErrors().add(new S3DeleteResult.Failure(key, versionId, de.getCode(), de.getMessage()));
+					result.getErrors().add(new S3DeleteResult.Failure(key, versionId, de.code(), de.message()));
 				}
 			}
 			for (ObjectIdentifier kv: batch) {
-				if (!failed.contains(deleteId(kv.getKey(), kv.getVersion()))) result.getDeleted().add(kv);
+				if (!failed.contains(deleteId(kv.key(), kv.versionId()))) result.getDeleted().add(kv);
 			}
 		}
 		if (log != null) log.debug("S3", "sent " + requests + " DeleteObjects requests for " + all.size() + " objects in bucket [" + bucketName + "]");
@@ -2359,10 +2347,10 @@ public class S3 {
 		// normalize and remove duplicates, the order is kept
 		Map<String, ObjectIdentifier> unique = new LinkedHashMap<>();
 		for (ObjectIdentifier kv: keys) {
-			String key = improveObjectName(kv.getKey());
+			String key = improveObjectName(kv.key());
 			if (Util.isEmpty(key, true)) throw new S3Exception("can't delete an object with an empty name");
-			String versionId = Util.isEmpty(kv.getVersion(), true) ? null : kv.getVersion().trim();
-			unique.putIfAbsent(deleteId(key, versionId), new ObjectIdentifier(key, versionId));
+			String versionId = Util.isEmpty(kv.versionId(), true) ? null : kv.versionId().trim();
+			unique.putIfAbsent(deleteId(key, versionId), ObjectIdentifier.builder().key(key).versionId(versionId).build());
 		}
 
 		S3DeleteResult result = new S3DeleteResult();
@@ -2373,11 +2361,11 @@ public class S3 {
 		// the directories of the objects that exist, an object that does not exist is no reason to create a directory
 		Set<String> keyNames = new HashSet<>();
 		for (ObjectIdentifier kv: all) {
-			keyNames.add(kv.getKey());
+			keyNames.add(kv.key());
 		}
 		Set<String> parents = new LinkedHashSet<>();
 		for (ObjectIdentifier kv: all) {
-			String parent = getParent(kv.getKey());
+			String parent = getParent(kv.key());
 			if (parent == null || keyNames.contains(parent) || parents.contains(parent)) continue;
 			flushExists(bucketName, parent);
 			if (existsRaw(bucketName, parent)) parents.add(parent);
@@ -2395,7 +2383,7 @@ public class S3 {
 			// the cache is cleared for every key, also for the ones that failed, we do not know their state
 			if (all.size() > DELETE_FLUSH_KEYS_MAX) flushExists(bucketName, false);
 			else for (ObjectIdentifier kv: all) {
-				flushExists(bucketName, kv.getKey());
+				flushExists(bucketName, kv.key());
 			}
 			client.release();
 		}
@@ -3076,7 +3064,7 @@ public class S3 {
 			for (int from = 0; from < keys.size(); from += DELETE_BATCH_SIZE) {
 				List<ObjectIdentifier> batch = new ArrayList<>();
 				for (String key: keys.subList(from, Math.min(from + DELETE_BATCH_SIZE, keys.size()))) {
-					batch.add(new ObjectIdentifier(key));
+					batch.add(ObjectIdentifier.builder().key(key).build());
 				}
 				client.deleteObjects(new DeleteObjectsRequest(srcBucketName).withKeys(batch).withQuiet(true));
 			}
@@ -4244,7 +4232,7 @@ public class S3 {
 	private List<ObjectIdentifier> toObjectKeyAndVersions(List<S3Object> summeries) {
 		List<ObjectIdentifier> trg = new ArrayList<>();
 		for (S3Object s: summeries) {
-			trg.add(new ObjectIdentifier(s.getKey()));
+			trg.add(ObjectIdentifier.builder().key(s.getKey()).build());
 		}
 		return trg;
 	}
@@ -4255,7 +4243,7 @@ public class S3 {
 		List<ObjectIdentifier> trg = new ArrayList<>();
 		long now = System.currentTimeMillis();
 		for (S3Object s: summeries) {
-			if (now > (s.getLastModified().getTime() + maxAge)) trg.add(new ObjectIdentifier(s.getKey()));
+			if (now > (s.getLastModified().getTime() + maxAge)) trg.add(ObjectIdentifier.builder().key(s.getKey()).build());
 		}
 		return trg;
 	}
@@ -4267,7 +4255,7 @@ public class S3 {
 		while (it.hasNext()) {
 			info = it.next();
 			if (ignoreKey != null && info.getName().equals(ignoreKey)) continue;
-			trg.add(new ObjectIdentifier(info.getName()));
+			trg.add(ObjectIdentifier.builder().key(info.getName()).build());
 		}
 		return trg.toArray(new ObjectIdentifier[trg.size()]);
 	}
@@ -4421,6 +4409,21 @@ public class S3 {
 		}
 		while (token != null && !token.isEmpty());
 		return all == null ? first : first.toBuilder().buckets(all).continuationToken(null).build();
+	}
+
+	/**
+	 * the metadata of an object (HEAD), versionId null for the latest version
+	 */
+	static HeadObjectResponse headObject(AmazonS3Client client, String bucketName, String objectName, String versionId) {
+		return client.call(c -> c.headObject(b -> b.bucket(bucketName).key(objectName).versionId(versionId).overrideConfiguration(ovr())));
+	}
+
+	static void deleteBucket(AmazonS3Client client, String bucketName) {
+		client.call(c -> c.deleteBucket(b -> b.bucket(bucketName).overrideConfiguration(ovr())));
+	}
+
+	static void deleteObject(AmazonS3Client client, String bucketName, String objectName, String versionId) {
+		client.call(c -> c.deleteObject(b -> b.bucket(bucketName).key(objectName).versionId(versionId).overrideConfiguration(ovr())));
 	}
 
 	static Date toDate(java.time.Instant i) {
