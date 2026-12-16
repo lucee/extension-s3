@@ -84,6 +84,7 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	 */
 	@Override
 	public long getLastModified() {
+		if (lastModified != null) return lastModified.longValue();
 		return so.lastModified() == null ? 0 : so.lastModified().toEpochMilli();
 	}
 
@@ -171,6 +172,15 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	public long cachedAt() {
 		return cachedAt;
 	}
+
+	/**
+	 * changes the last modified date of this (cached) info, not of the object itself
+	 */
+	public void setLastModified(long time) {
+		lastModified = Long.valueOf(time);
+	}
+
+	private Long lastModified;
 
 	public S3Object getStorageObject() {
 		return so;

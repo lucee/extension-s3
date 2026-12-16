@@ -38,7 +38,10 @@ import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 import org.lucee.extension.resource.s3.util.XMLUtil;
 
 
+import static org.lucee.extension.resource.s3.AmazonS3Client.additionalDetails;
 import static org.lucee.extension.resource.s3.AmazonS3Client.errorCode;
+import static org.lucee.extension.resource.s3.AmazonS3Client.errorResponseXml;
+import static org.lucee.extension.resource.s3.AmazonS3Client.legacyMessage;
 import static org.lucee.extension.resource.s3.AmazonS3Client.errorMessage;
 import static org.lucee.extension.resource.s3.AmazonS3Client.ovr;
 
@@ -61,6 +64,10 @@ import software.amazon.awssdk.services.s3.model.DeleteMarkerEntry;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.Grant;
+import software.amazon.awssdk.services.s3.model.Grantee;
+import software.amazon.awssdk.services.s3.model.Permission;
+import software.amazon.awssdk.services.s3.model.Type;
+import java.util.TreeMap;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
@@ -3588,7 +3595,7 @@ public class S3 {
 		HeadObjectResponse omd;
 		try {
 			if (log != null) log.debug("S3", "head [" + bucketName + "/" + objectName + "] for meta data (without acl)");
-			omd = client.getObjectMetadata(bucketName, objectName);
+			omd = headObject(client, bucketName, objectName, null);
 		}
 		catch (AwsServiceException se) {
 			S3Exception e = toS3Exception(se);
@@ -3602,14 +3609,14 @@ public class S3 {
 		Struct data = CFMLEngineFactory.getInstance().getCreationUtil().createStruct();
 		data.setEL("bucketName", bucketName);
 		data.setEL("objectName", objectName);
-		if (omd.getLastModified() != null) data.setEL("lastModified", omd.getLastModified());
-		data.setEL("size", omd.getContentLength());
+		if (omd.lastModified() != null) data.setEL("lastModified", toDate(omd.lastModified()));
+		data.setEL("size", contentLength(omd));
 		data.setEL("directory", Boolean.FALSE);
 		data.setEL("file", Boolean.TRUE);
 		data.setEL("exists", Boolean.TRUE);
 		data.setEL("bucket", Boolean.FALSE);
 		MetaDataStructs.addFlat(data, omd);
-		if (omd.getVersionId() != null) data.setEL("versionId", omd.getVersionId());
+		if (omd.versionId() != null) data.setEL("versionId", omd.versionId());
 		data.setEL("metadata", MetaDataStructs.toMetadata(omd));
 		data.setEL("headers", MetaDataStructs.toHeaders(omd));
 		return data;
@@ -3621,7 +3628,7 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
 			if (log != null) log.debug("S3", "get [" + bucketName + "/" + objectName + "] for meta data");
-			return client.getObjectMetadata(bucketName, objectName);
+			return headObject(client, bucketName, objectName, null);
 		}
 		finally {
 			client.release();
@@ -3633,20 +3640,9 @@ public class S3 {
 		objectName = improveObjectName(objectName);
 
 		if (!Util.isEmpty(objectName)) {
-			if (Util.isEmpty(objectName)) {
-				S3BucketWrapper bw = getRaw(bucketName);
-				if (bw == null) throw new S3Exception("there is no bucket [" + bucketName + "]");
-				Bucket b = bw.getBucket();
-				b.setCreationDate(new Date(time)); // not sure if that is ok that way
-			}
-			else {
-
-				S3Info info = getRaw(bucketName, objectName);
-				if (info == null || info.isVirtual()) throw new S3Exception("there is no object [" + objectName + "] in bucket [" + bucketName + "]");
-				S3Object so = ((StorageObjectWrapper) info).getStorageObject();
-				fixBackBlazeBug(so, bucketName);
-				so.setLastModified(new Date(time));
-			}
+			S3Info info = getRaw(bucketName, objectName);
+			if (info == null || info.isVirtual()) throw new S3Exception("there is no object [" + objectName + "] in bucket [" + bucketName + "]");
+			((StorageObjectWrapper) info).setLastModified(time);
 		}
 		// TDOD add for bucket?
 	}
@@ -3703,13 +3699,13 @@ public class S3 {
 			String on = objectName;
 			HeadObjectResponse current;
 			try {
-				current = client.getObjectMetadata(bucketName, on);
+				current = headObject(client, bucketName, on, null);
 			}
 			catch (AwsServiceException se) {
 				if (!isNotFound(se)) throw toS3Exception(se);
 				on = oppositeObjectName(objectName);
 				try {
-					current = client.getObjectMetadata(bucketName, on);
+					current = headObject(client, bucketName, on, null);
 				}
 				catch (AwsServiceException ise) {
 					if (isNotFound(ise)) {
@@ -3720,54 +3716,72 @@ public class S3 {
 				}
 			}
 
-			HeadObjectResponse newMetadata = new HeadObjectResponse();
-			keepSystemMetaData(current, newMetadata);
-			if (merge && current.getUserMetadata() != null) {
-				for (Entry<String, String> ue: current.getUserMetadata().entrySet()) {
-					newMetadata.addUserMetadata(ue.getKey(), ue.getValue());
-				}
-			}
+			// the system metadata is kept (the copy replaces all metadata)
+			String contentType = current.contentType(), contentDisposition = current.contentDisposition(), contentEncoding = current.contentEncoding(),
+					contentLanguage = current.contentLanguage(), cacheControl = current.cacheControl();
+			Map<String, String> user = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+			if (merge) user.putAll(MetaDataStructs.userMetadata(current));
 			Iterator<Entry<String, String>> it = metadata.entrySet().iterator();
 			Entry<String, String> e;
 			String key;
 			while (it.hasNext()) {
 				e = it.next();
 				key = toMetaDataKey(removeMetaDataPrefix(e.getKey()));
-				if ("Content-Type".equals(key)) newMetadata.setContentType(e.getValue());
-				else if ("Content-Disposition".equals(key)) newMetadata.setContentDisposition(e.getValue());
-				else if ("Content-Encoding".equals(key)) newMetadata.setContentEncoding(e.getValue());
-				else if ("Content-Language".equals(key)) newMetadata.setHeader(Headers.CONTENT_LANGUAGE, e.getValue());
-				else if ("Cache-Control".equals(key)) newMetadata.setCacheControl(e.getValue());
-				else newMetadata.addUserMetadata(key, e.getValue());
+				if ("Content-Type".equals(key)) contentType = e.getValue();
+				else if ("Content-Disposition".equals(key)) contentDisposition = e.getValue();
+				else if ("Content-Encoding".equals(key)) contentEncoding = e.getValue();
+				else if ("Content-Language".equals(key)) contentLanguage = e.getValue();
+				else if ("Cache-Control".equals(key)) cacheControl = e.getValue();
+				else user.put(key, e.getValue());
 			}
-
-			String storageClass = current.getStorageClass();
-			String kmsKeyId = (String) current.getRawMetadataValue(Headers.SERVER_SIDE_ENCRYPTION_AWS_KMS_KEYID);
+			java.time.Instant expires = ObjectOptions.httpExpires(current);
+			String redirect = current.websiteRedirectLocation();
+			String storageClass = current.storageClassAsString();
+			String kmsKeyId = current.ssekmsKeyId();
+			String sse = Util.isEmpty(kmsKeyId) ? current.serverSideEncryptionAsString() : "aws:kms";
 			Object acl = aclToKeep(client, bucketName, on);
-
-			if (on.endsWith("/") && current.getContentLength() == 0) {
+			if (on.endsWith("/") && contentLength(current) == 0) {
 				// a folder placeholder has no content, so it is written again (not every server can copy such an object onto itself)
-				newMetadata.setContentLength(0);
-				PutObjectRequest por = new PutObjectRequest(bucketName, on, new ByteArrayInputStream(new byte[0]), newMetadata);
-				if (!Util.isEmpty(storageClass)) por.setStorageClass(storageClass);
-				if (!Util.isEmpty(kmsKeyId)) por.setSSEAwsKeyManagementParams(new SSEAwsKeyManagementParams(kmsKeyId));
-				if (acl instanceof String) por.setCannedAcl((String) acl);
-				else if (acl instanceof AccessControlPolicy) por.setAccessControlList((AccessControlPolicy) acl);
+				PutObjectRequest.Builder b = PutObjectRequest.builder().bucket(bucketName).key(on).overrideConfiguration(ovr());
+				if (contentType != null) b.contentType(contentType);
+				if (contentDisposition != null) b.contentDisposition(contentDisposition);
+				if (contentEncoding != null) b.contentEncoding(contentEncoding);
+				if (contentLanguage != null) b.contentLanguage(contentLanguage);
+				if (cacheControl != null) b.cacheControl(cacheControl);
+				if (expires != null) b.expires(expires);
+				if (!user.isEmpty()) b.metadata(user);
+				if (redirect != null) b.websiteRedirectLocation(redirect);
+				if (sse != null) b.serverSideEncryption(sse);
+				if (!Util.isEmpty(kmsKeyId)) b.ssekmsKeyId(kmsKeyId);
+				if (!Util.isEmpty(storageClass)) b.storageClass(storageClass);
+				if (acl != null) setACL(b, acl);
+				PutObjectRequest por = b.build();
+				RequestBody body = bytesBody(new byte[0], contentType);
 				try {
-					client.putObject(por);
+					client.call(c -> c.putObject(por, body));
 				}
 				catch (AwsServiceException se) {
 					throw toS3Exception(se);
 				}
 			}
 			else {
-				CopyObjectRequest request = new CopyObjectRequest(bucketName, on, bucketName, on).withNewObjectMetadata(newMetadata);
-				if (!Util.isEmpty(storageClass)) request.setStorageClass(storageClass);
-				if (!Util.isEmpty(kmsKeyId)) request.setSSEAwsKeyManagementParams(new SSEAwsKeyManagementParams(kmsKeyId));
-				if (acl instanceof String) request.setCannedAccessControlList((String) acl);
-				else if (acl instanceof AccessControlPolicy) request.setAccessControlList((AccessControlPolicy) acl);
+				CopyObjectRequest.Builder b = CopyObjectRequest.builder().sourceBucket(bucketName).sourceKey(on).destinationBucket(bucketName).destinationKey(on)
+						.metadataDirective(MetadataDirective.REPLACE).overrideConfiguration(ovr());
+				if (contentType != null) b.contentType(contentType);
+				if (contentDisposition != null) b.contentDisposition(contentDisposition);
+				if (contentEncoding != null) b.contentEncoding(contentEncoding);
+				if (contentLanguage != null) b.contentLanguage(contentLanguage);
+				if (cacheControl != null) b.cacheControl(cacheControl);
+				if (expires != null) b.expires(expires);
+				if (!user.isEmpty()) b.metadata(user);
+				if (redirect != null) b.websiteRedirectLocation(redirect);
+				if (sse != null) b.serverSideEncryption(sse);
+				if (!Util.isEmpty(kmsKeyId)) b.ssekmsKeyId(kmsKeyId);
+				if (!Util.isEmpty(storageClass)) b.storageClass(storageClass);
+				if (acl != null) setACL(b, acl);
+				CopyObjectRequest request = b.build();
 				try {
-					client.copyObject(request);
+					client.call(c -> c.copyObject(request));
 				}
 				catch (AwsServiceException se) {
 					throw toS3Exception(se);
@@ -3786,17 +3800,6 @@ public class S3 {
 	}
 
 	/** copies the headers a REPLACE copy would reset from the current object */
-	private void keepSystemMetaData(HeadObjectResponse from, HeadObjectResponse to) {
-		if (from.getContentType() != null) to.setContentType(from.getContentType());
-		if (from.getContentDisposition() != null) to.setContentDisposition(from.getContentDisposition());
-		if (from.getContentEncoding() != null) to.setContentEncoding(from.getContentEncoding());
-		if (from.getContentLanguage() != null) to.setHeader(Headers.CONTENT_LANGUAGE, from.getContentLanguage());
-		if (from.getCacheControl() != null) to.setCacheControl(from.getCacheControl());
-		if (from.getHttpExpiresDate() != null) to.setHttpExpiresDate(from.getHttpExpiresDate());
-		if (from.getSSEAlgorithm() != null) to.setSSEAlgorithm(from.getSSEAlgorithm());
-		Object redirect = from.getRawMetadataValue(Headers.REDIRECT_LOCATION);
-		if (redirect != null) to.setHeader(Headers.REDIRECT_LOCATION, redirect);
-	}
 
 	/**
 	 * Keeps the ACL of the object in the copy. Nothing is set when the ACL is only the default (full control for
@@ -3811,34 +3814,34 @@ public class S3 {
 	private Object aclToKeep(AmazonS3Client client, String bucketName, String objectName) {
 		AccessControlPolicy acl;
 		try {
-			acl = client.getObjectAcl(bucketName, objectName);
+			acl = getObjectAcl(client, bucketName, objectName);
 		}
 		catch (AwsServiceException ase) {
 			// servers without ACL support, or a user that is not allowed to read the ACL: the copy then
 			// behaves like before and the object gets the default ACL
 			if (ase.statusCode() == 501 || ase.statusCode() == 403) {
-				if (log != null) log.warn("S3", "could not read the ACL of [" + bucketName + "/" + objectName + "], the ACL is not kept: " + ase.getMessage());
+				if (log != null) log.warn("S3", "could not read the ACL of [" + bucketName + "/" + objectName + "], the ACL is not kept: " + legacyMessage(ase));
 				return null;
 			}
 			throw ase;
 		}
 		if (acl == null) return null;
-		String ownerId = acl.getOwner() == null ? null : acl.getOwner().getId();
+		String ownerId = acl.owner() == null ? null : acl.owner().id();
 		boolean other = false, allRead = false, allWrite = false, authRead = false;
-		for (Grant grant: acl.getGrantsAsList()) {
-			Grantee grantee = grant.getGrantee();
-			Permission permission = grant.getPermission();
-			String id = grantee == null ? null : grantee.getIdentifier();
-			if (permission == Permission.FullControl && grantee instanceof CanonicalGrantee && ownerId != null && ownerId.equals(id)) continue;
-			if (permission == Permission.Read && GroupGrantee.AllUsers.getIdentifier().equals(id)) allRead = true;
-			else if (permission == Permission.Write && GroupGrantee.AllUsers.getIdentifier().equals(id)) allWrite = true;
-			else if (permission == Permission.Read && GroupGrantee.AuthenticatedUsers.getIdentifier().equals(id)) authRead = true;
+		for (Grant grant: acl.grants()) {
+			Grantee grantee = grant.grantee();
+			Permission permission = grant.permission();
+			String id = grantee == null ? null : AccessControlListUtil.identifier(grantee);
+			if (permission == Permission.FULL_CONTROL && grantee.type() == Type.CANONICAL_USER && ownerId != null && ownerId.equals(id)) continue;
+			if (permission == Permission.READ && AccessControlListUtil.GROUP_ALL_USERS.equals(id)) allRead = true;
+			else if (permission == Permission.WRITE && AccessControlListUtil.GROUP_ALL_USERS.equals(id)) allWrite = true;
+			else if (permission == Permission.READ && AccessControlListUtil.GROUP_AUTHENTICATED_USERS.equals(id)) authRead = true;
 			else other = true;
 		}
 		if (!other && !allRead && !allWrite && !authRead) return null; // default ACL
-		if (!other && allRead && allWrite && !authRead) return String.PublicReadWrite;
-		else if (!other && allRead && !allWrite && !authRead) return String.PublicRead;
-		else if (!other && authRead && !allRead && !allWrite) return String.AuthenticatedRead;
+		if (!other && allRead && allWrite && !authRead) return "public-read-write";
+		else if (!other && allRead && !allWrite && !authRead) return "public-read";
+		else if (!other && authRead && !allRead && !allWrite) return "authenticated-read";
 		return acl;
 	}
 
@@ -3910,23 +3913,27 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
-		AccessControlPolicy acl = getACL(client, bucketName, objectName, false);
-		acl.grantAllPermissions(AccessControlListUtil.toGrantAndPermissions(objACL));
+		AccessControlPolicy current = getACL(client, bucketName, objectName, false);
+		List<Grant> grants = new ArrayList<Grant>(current.grants());
+		for (Grant g: AccessControlListUtil.toGrantAndPermissions(objACL)) {
+			grants.add(g);
+		}
+		AccessControlPolicy acl = current.toBuilder().grants(grants).build();
 
 		try {
 			if (Util.isEmpty(objectName, true)) {
-				client.setBucketAcl(bucketName, acl);
+				setBucketAcl(client, bucketName, acl);
 				if (log != null) log.debug("S3", "added ACL to bucket [" + bucketName + "]");
 			}
 			else {
-				client.setObjectAcl(bucketName, objectName, acl);
+				setObjectAcl(client, bucketName, objectName, acl);
 				if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 			}
 		}
 		catch (AwsServiceException se) {
 			if (!Util.isEmpty(objectName, true) && "NoSuchKey".equals(errorCode(se))) {
 				try {
-					client.setObjectAcl(bucketName, oppositeObjectName(objectName), acl);
+					setObjectAcl(client, bucketName, oppositeObjectName(objectName), acl);
 					if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 					return;
 				}
@@ -3957,18 +3964,18 @@ public class S3 {
 
 		Object newACL = AccessControlListUtil.toAccessControlList(objACL);
 		AccessControlPolicy oldACL = getACL(client, bucketName, objectName, true);
-		Owner aclOwner = oldACL != null ? oldACL.getOwner() : client.getS3AccountOwner();
-		if (newACL instanceof AccessControlPolicy) ((AccessControlPolicy) newACL).setOwner(aclOwner);
+		if (newACL instanceof AccessControlPolicy) {
+			Owner aclOwner = oldACL != null ? oldACL.owner() : listBuckets(client).owner();
+			newACL = ((AccessControlPolicy) newACL).toBuilder().owner(aclOwner).build();
+		}
 
 		try {
 			if (!Util.isEmpty(objectName)) {
-				if (newACL instanceof AccessControlPolicy) client.setObjectAcl(bucketName, objectName, (AccessControlPolicy) newACL);
-				else client.setObjectAcl(bucketName, objectName, (String) newACL);
+				setObjectAcl(client, bucketName, objectName, newACL);
 				if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 			}
 			else {
-				if (newACL instanceof AccessControlPolicy) client.setBucketAcl(bucketName, (AccessControlPolicy) newACL);
-				else client.setBucketAcl(bucketName, (String) newACL);
+				setBucketAcl(client, bucketName, newACL);
 				if (log != null) log.debug("S3", "added ACL to [" + bucketName + "]");
 			}
 
@@ -3976,8 +3983,7 @@ public class S3 {
 		catch (AwsServiceException se) {
 			if ("NoSuchKey".equals(errorCode(se))) { // we know at this point objectname is not empty, so we do not have to check that
 				try {
-					if (newACL instanceof AccessControlPolicy) client.setObjectAcl(bucketName, oppositeObjectName(objectName), (AccessControlPolicy) newACL);
-					else client.setObjectAcl(bucketName, oppositeObjectName(objectName), (String) newACL);
+					setObjectAcl(client, bucketName, oppositeObjectName(objectName), newACL);
 					if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 					return;
 				}
@@ -4001,7 +4007,7 @@ public class S3 {
 	public Array getAccessControlListRaw(String bucketName, String objectName) throws S3Exception {
 		AccessControlPolicy acl = getACL(null, bucketName, objectName, false);
 		if (log != null) log.debug("S3", "get ACL for [" + bucketName + "/" + objectName + "]");
-		return AccessControlListUtil.toArray(acl.getGrantsAsList());
+		return AccessControlListUtil.toArray(acl.grants());
 	}
 
 	private AccessControlPolicy getACL(AmazonS3Client client, String bucketName, String objectName, boolean returnNullWhenAccessDenied) throws S3Exception {
@@ -4017,16 +4023,16 @@ public class S3 {
 		}
 
 		try {
-			if (Util.isEmpty(objectName)) return client.getBucketAcl(bucketName);
-			return client.getObjectAcl(bucketName, objectName);
+			if (Util.isEmpty(objectName)) return getBucketAcl(client, bucketName);
+			return getObjectAcl(client, bucketName, objectName);
 		}
 		catch (AwsServiceException se) {
-			if (returnNullWhenAccessDenied && "AccessDenied".equals(se.getErrorCode())) {
+			if (returnNullWhenAccessDenied && "AccessDenied".equals(errorCode(se))) {
 				return null;
 			}
-			else if ("NoSuchKey".equals(se.getErrorCode())) { // we know at this point objectname is not empty, so we do not have to check that
+			else if ("NoSuchKey".equals(errorCode(se))) { // we know at this point objectname is not empty, so we do not have to check that
 				try {
-					return client.getObjectAcl(bucketName, oppositeObjectName(objectName));
+					return getObjectAcl(client, bucketName, oppositeObjectName(objectName));
 				}
 				catch (AwsServiceException ise) {
 					if (returnNullWhenAccessDenied && "AccessDenied".equals(errorCode(ise))) {
@@ -4052,7 +4058,7 @@ public class S3 {
 	public URL urlRaw(String bucketName, String objectName, long time) throws S3Exception {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
-			return client.generatePresignedUrl(bucketName, objectName, new Date(System.currentTimeMillis() + time));
+			return client.presign(SdkHttpMethod.GET, bucketName, objectName, new Date(System.currentTimeMillis() + time), null, null);
 		}
 		finally {
 			client.release();
@@ -4083,7 +4089,7 @@ public class S3 {
 		if (loadIfNecessary) {
 			AmazonS3Client client = getAmazonS3(null, null);
 			try {
-				r = RegionFactory.getInstance(client.getBucketLocation(bucketName));
+				r = RegionFactory.getInstance(getBucketLocation(client, bucketName));
 				cache.bucketRegions.put(bucketName, r);
 			}
 			catch (AwsServiceException ase) {
@@ -4151,22 +4157,22 @@ public class S3 {
 		}
 		switch (sb.toString().trim()) {
 		case "private":
-			return String.Private;
+			return "private";
 		case "publicread":
-			return String.PublicRead;
+			return "public-read";
 		case "publicreadwrite":
-			return String.PublicReadWrite;
+			return "public-read-write";
 		case "authenticatedread":
 		case "authenticateread":
-			return String.AuthenticatedRead;
+			return "authenticated-read";
 		case "awsexecread":
-			return String.AwsExecRead;
+			return "aws-exec-read";
 		case "bucketownerread":
-			return String.BucketOwnerRead;
+			return "bucket-owner-read";
 		case "bucketownerfullcontrol":
-			return String.BucketOwnerFullControl;
+			return "bucket-owner-full-control";
 		case "logdeliverywrite":
-			return String.LogDeliveryWrite;
+			return "log-delivery-write";
 		}
 		return defaultValue;
 	}
@@ -4251,14 +4257,12 @@ public class S3 {
 	}
 
 	public static S3Exception toS3Exception(AwsServiceException se, String detail) {
-		String msg = se.getErrorMessage();
-		if (Util.isEmpty(msg, true)) msg = se.getMessage();
+		String msg = errorMessage(se);
+		if (Util.isEmpty(msg, true)) msg = legacyMessage(se);
 		if (msg.equals("'")) msg = "";
 		long proposedSize = 0;
-		if (se instanceof AmazonS3Exception) {
-			AmazonS3Exception ase = (AmazonS3Exception) se;
-
-			String raw = ase.getErrorResponseXml();
+		{
+			String raw = errorResponseXml(se);
 
 			// TODO read all tags dynamically and provide as a Map
 
@@ -4306,21 +4310,19 @@ public class S3 {
 		}
 
 		// local message
-		String lm = se.getLocalizedMessage();
+		String lm = legacyMessage(se);
 		if (!Util.isEmpty(lm, true) && lm.equals(msg)) msg += ";" + lm;
 
 		// error code
-		String ec = se.getErrorCode();
+		String ec = errorCode(se);
 		if (!Util.isEmpty(ec, true)) msg += ";error-code:" + ec;
 
 		// detail
 		if (!Util.isEmpty(detail, true)) msg += ";" + detail;
 
 		// addional details
-		if (se instanceof AmazonS3Exception) {
-			AmazonS3Exception ase = (AmazonS3Exception) se;
-
-			Map<String, String> map = ase.getAdditionalDetails();
+		{
+			Map<String, String> map = additionalDetails(se);
 			if (map != null) {
 				for (Entry<String, String> e: map.entrySet()) {
 					msg += ";" + e.getKey() + ":" + e.getValue();
@@ -4396,6 +4398,33 @@ public class S3 {
 			e.setStatusCode(rsp.sdkHttpResponse().statusCode());
 			throw e;
 		}
+	}
+
+	/**
+	 * the region of a bucket as SDK v1 returned it ("US" for us-east-1, "eu-west-1" for the legacy "EU")
+	 */
+	static String getBucketLocation(AmazonS3Client client, String bucketName) {
+		String loc = client.call(c -> c.getBucketLocation(b -> b.bucket(bucketName).overrideConfiguration(ovr()))).locationConstraintAsString();
+		if (loc == null || loc.isEmpty() || "null".equals(loc)) return "US";
+		if ("EU".equals(loc)) return "eu-west-1";
+		return loc;
+	}
+
+	/**
+	 * sets the ACL of a bucket, a canned ACL (String) or an AccessControlPolicy
+	 */
+	static void setBucketAcl(AmazonS3Client client, String bucketName, Object acl) {
+		if (acl instanceof AccessControlPolicy) client.call(c -> c.putBucketAcl(b -> b.bucket(bucketName).accessControlPolicy((AccessControlPolicy) acl).overrideConfiguration(ovr())));
+		else client.call(c -> c.putBucketAcl(b -> b.bucket(bucketName).acl((String) acl).overrideConfiguration(ovr())));
+	}
+
+	/**
+	 * sets the ACL of an object, a canned ACL (String) or an AccessControlPolicy
+	 */
+	static void setObjectAcl(AmazonS3Client client, String bucketName, String objectName, Object acl) {
+		if (acl instanceof AccessControlPolicy)
+			client.call(c -> c.putObjectAcl(b -> b.bucket(bucketName).key(objectName).accessControlPolicy((AccessControlPolicy) acl).overrideConfiguration(ovr())));
+		else client.call(c -> c.putObjectAcl(b -> b.bucket(bucketName).key(objectName).acl((String) acl).overrideConfiguration(ovr())));
 	}
 
 	static long contentLength(HeadObjectResponse md) {
@@ -4764,18 +4793,18 @@ public class S3 {
 			try {
 				client = getAmazonS3(null, null);
 				Region r;
-				for (Bucket b: client.listBuckets()) {
+				for (Bucket b: listBuckets(client).buckets()) {
 					try {
-						r = RegionFactory.getInstance(client.getBucketLocation(b.getName()));
-						if (log != null) log.trace("s3", "cache region [" + r.toString() + "] for bucket [" + b.getName() + "]");
-						cache.bucketRegions.put(b.getName(), r);
+						r = RegionFactory.getInstance(getBucketLocation(client, b.name()));
+						if (log != null) log.trace("s3", "cache region [" + r.toString() + "] for bucket [" + b.name() + "]");
+						cache.bucketRegions.put(b.name(), r);
 						// we don't want this to make to much load
 						sleep(100);
 					}
 					catch (Exception e) {
 						// in case the bucket is gone in meantime, we don't care and don't log
 						if (!(e instanceof AwsServiceException
-								&& (((AwsServiceException) e).getErrorCode().equals("NoSuchBucket") || ((AwsServiceException) e).getErrorCode().equals("AccessDenied")))) {
+								&& ("NoSuchBucket".equals(errorCode((AwsServiceException) e)) || "AccessDenied".equals(errorCode((AwsServiceException) e))))) {
 							if (log != null) log.error("s3", e);
 						}
 					}
