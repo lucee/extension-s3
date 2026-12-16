@@ -111,7 +111,7 @@ import software.amazon.awssdk.http.SdkHttpClient;
 import software.amazon.awssdk.http.SdkHttpFullRequest;
 import software.amazon.awssdk.http.SdkHttpMethod;
 import software.amazon.awssdk.http.SdkHttpResponse;
-import software.amazon.awssdk.http.apache5.Apache5HttpClient;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.http.auth.aws.signer.AwsV4FamilyHttpSigner;
 import software.amazon.awssdk.http.auth.aws.signer.AwsV4HttpSigner;
 import software.amazon.awssdk.http.auth.spi.signer.SignedRequest;
@@ -239,7 +239,7 @@ public class AmazonS3Client {
 	}
 
 	Inner create() throws S3Exception {
-		SdkHttpClient http = httpPool.apply(Apache5HttpClient.builder()).build();
+		SdkHttpClient http = httpPool.apply(ApacheHttpClient.builder()).build();
 		try {
 			S3ClientBuilder builder = S3Client.builder();
 			builder.httpClient(http);
@@ -1848,7 +1848,7 @@ public class AmazonS3Client {
 	/**
 	 * number of connections of the client's connection pool that are leased or waited for, -1 if this cannot be read.
 	 * The HTTP client of the SDK does not expose its connection manager, so it is read by reflection
-	 * (Apache5HttpClient.httpClient -&gt; getHttpClientConnectionManager().getTotalStats()).
+	 * (ApacheHttpClient.httpClient -&gt; getHttpClientConnectionManager().getTotalStats()).
 	 */
 	static int busyConnections(Inner client) {
 		return busyConnections(client, null);

@@ -2,7 +2,7 @@ package org.lucee.extension.resource.s3;
 
 import java.time.Duration;
 
-import software.amazon.awssdk.http.apache5.Apache5HttpClient;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.util.Util;
@@ -92,7 +92,7 @@ public class S3HttpPoolSettings {
 	 * applies the pool settings to the HTTP client of the AWS SDK v2. Settings that are not configured
 	 * keep the values 2.x used (AWS SDK v1 defaults), the SDK v2 defaults are different.
 	 */
-	public Apache5HttpClient.Builder apply(Apache5HttpClient.Builder builder) {
+	public ApacheHttpClient.Builder apply(ApacheHttpClient.Builder builder) {
 		builder.maxConnections(getEffectiveMaxConnections());
 		builder.connectionTimeout(Duration.ofMillis(getEffectiveConnectionTimeout()));
 		builder.socketTimeout(Duration.ofMillis(getEffectiveSocketTimeout()));
