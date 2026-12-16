@@ -123,12 +123,12 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			var cm = fieldValue( http, "httpClient" ).getHttpClientConnectionManager();
 			var idleKey = cl.loadClass( "software.amazon.awssdk.http.SdkHttpConfigurationOption" ).getField( "CONNECTION_MAX_IDLE_TIMEOUT" ).get( javaCast( "null", "" ) );
 			var idle = fieldValue( http, "resolvedOptions" ).get( idleKey );
-			return {
-			maxConnections: cm.getMaxTotal(),
-			connectionTimeout: requestConfig.connectionTimeout().toMillis(),
-			connectionAcquisitionTimeout: requestConfig.connectionAcquireTimeout().toMillis(),
-			socketTimeout: requestConfig.socketTimeout().toMillis(),
-			connectionMaxIdleMillis: idle.toMillis()
+			var values = {
+				maxConnections: cm.getMaxTotal(),
+				connectionTimeout: requestConfig.connectionTimeout().toMillis(),
+				connectionAcquisitionTimeout: requestConfig.connectionAcquireTimeout().toMillis(),
+				socketTimeout: requestConfig.socketTimeout().toMillis(),
+				connectionMaxIdleMillis: idle.toMillis()
 			};
 		}
 		finally {
@@ -142,6 +142,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				if ( it.next().equals( wrapper ) ) it.remove();
 			}
 		}
+		return values;
 	}
 
 	private function providerClassLoader() {
