@@ -13,6 +13,16 @@ public class AmazonS3Exception extends AmazonServiceException {
 	private String cloudFrontId;
 	private Map<String, String> additionalDetails;
 	private String errorResponseXml;
+	private boolean headRequest;
+
+	/** true when the error is the response of an HTTP HEAD request, which has no error document */
+	public boolean isHeadRequest() {
+		return headRequest;
+	}
+
+	public void setHeadRequest(boolean headRequest) {
+		this.headRequest = headRequest;
+	}
 
 	public AmazonS3Exception(String message) {
 		super(message);

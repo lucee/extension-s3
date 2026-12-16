@@ -544,10 +544,8 @@ public class AmazonS3Client {
 			ex.setRequestId(requestId);
 			ex.setExtendedRequestId(hostId);
 		}
-		else if (raw == null && details != null && !isEmpty(details.errorCode()) && !details.errorCode().trim().matches("[0-9]{3}( .*)?")) {
-			// the SDK parsed the error document, but the raw body was not kept. A HEAD response has no body, there the SDK
-			// uses the status line ("404 Not Found") as error code, which is handled below like SDK v1 did
-			// the SDK parsed the error document already (the raw body is not always kept)
+		else if (details != null && !isEmpty(details.errorCode()) && !Boolean.TRUE.equals(S3HttpPoolMonitor.isHeadFailure(se))) {
+			// the SDK parsed the error document, but the raw body was not kept (for example CopyObject)
 			addDetail(additional, Headers.S3_BUCKET_REGION, bucketRegion);
 			ex = new AmazonS3Exception(details.errorMessage(), se);
 			ex.setErrorCode(details.errorCode());
@@ -568,6 +566,7 @@ public class AmazonS3Client {
 			}
 			addDetail(additional, Headers.S3_BUCKET_REGION, bucketRegion);
 		}
+		ex.setHeadRequest(Boolean.TRUE.equals(S3HttpPoolMonitor.isHeadFailure(se)));
 		if (rsp != null) ex.setCloudFrontId(rsp.firstMatchingHeader(Headers.CLOUD_FRONT_ID).orElse(null));
 		ex.setErrorResponseXml(raw);
 		ex.setStatusCode(status);

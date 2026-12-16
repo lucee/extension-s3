@@ -16,6 +16,8 @@ final class S3HttpPoolMonitor implements ExecutionInterceptor {
 	private static final long WARN_INTERVAL_MS = 60_000L;
 	// set while an attempt of the execution is counted as in flight
 	private static final ExecutionAttribute<Boolean> IN_FLIGHT = new ExecutionAttribute<>("LuceeS3InFlight");
+	/** true when the request of the execution was sent with HTTP HEAD (such a response has no body) */
+	static final ExecutionAttribute<Boolean> HEAD_REQUEST = new ExecutionAttribute<>("LuceeS3HeadRequest");
 
 	private final int maxConnections;
 	private final double warnUtilization;
@@ -31,12 +33,21 @@ final class S3HttpPoolMonitor implements ExecutionInterceptor {
 		this.clientLabel = clientLabel;
 	}
 
+	// error responses of S3, mapped to whether the request was a HEAD request (weak keys, collected with the exception)
+	private static final java.util.Map<Throwable, Boolean> HEAD_FAILURES = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<Throwable, Boolean>());
+
+	/** true when the exception is the error response of an HTTP HEAD request, false when it is known not to be, null when unknown */
+	static Boolean isHeadFailure(Throwable e) {
+		return HEAD_FAILURES.get(e);
+	}
+
 	int getInFlight() {
 		return inFlight.get();
 	}
 
 	@Override
 	public void beforeTransmission(Context.BeforeTransmission context, ExecutionAttributes attrs) {
+		attrs.putAttribute(HEAD_REQUEST, Boolean.valueOf(context.httpRequest().method() == software.amazon.awssdk.http.SdkHttpMethod.HEAD));
 		// a retry after an attempt that failed before a response was received is still the same request in flight
 		if (Boolean.TRUE.equals(attrs.getAttribute(IN_FLIGHT))) return;
 		attrs.putAttribute(IN_FLIGHT, Boolean.TRUE);
@@ -69,6 +80,9 @@ final class S3HttpPoolMonitor implements ExecutionInterceptor {
 	@Override
 	public void onExecutionFailure(Context.FailedExecution context, ExecutionAttributes attrs) {
 		done(attrs);
+		if (context.exception() instanceof software.amazon.awssdk.services.s3.model.S3Exception && context.httpRequest().isPresent()) {
+			HEAD_FAILURES.put(context.exception(), Boolean.valueOf(context.httpRequest().get().method() == software.amazon.awssdk.http.SdkHttpMethod.HEAD));
+		}
 		Throwable e = context.exception();
 		if (log == null || e == null) return;
 		if (isPoolTimeout(e)) {
