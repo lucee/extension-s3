@@ -4,18 +4,19 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
-import org.lucee.extension.resource.s3.model.S3Object;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 /**
- * Input stream that releases the parent {@link S3Object} (and its HTTP connection) when closed.
+ * Input stream that releases the parent {@link ResponseInputStream} (and its HTTP connection) when closed.
  */
 public final class S3ObjectInputStream extends FilterInputStream {
 
-	private final S3Object s3Object;
+	private final ResponseInputStream<GetObjectResponse> s3Object;
 	private boolean closed;
 
-	public S3ObjectInputStream(S3Object s3Object) {
-		super(s3Object.getObjectContent());
+	public S3ObjectInputStream(ResponseInputStream<GetObjectResponse> s3Object) {
+		super(s3Object);
 		this.s3Object = s3Object;
 	}
 

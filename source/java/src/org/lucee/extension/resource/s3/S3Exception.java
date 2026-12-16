@@ -20,8 +20,7 @@ package org.lucee.extension.resource.s3;
 import java.io.IOException;
 import java.util.Map;
 
-import org.lucee.extension.resource.s3.model.AmazonServiceException;
-import org.lucee.extension.resource.s3.model.AmazonS3Exception;
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 
 public class S3Exception extends IOException {
 
@@ -40,28 +39,25 @@ public class S3Exception extends IOException {
 
 	public S3Exception(String message, Throwable t) {
 		super(message, t);
-		if (t instanceof AmazonServiceException) setServiceDetails((AmazonServiceException) t);
+		if (t instanceof AwsServiceException) setServiceDetails((AwsServiceException) t);
 	}
 
 	/**
 	 * keeps the structured details of an error response of the service (http status, error code,
 	 * request ids and, if the server reports them, bucket and key)
 	 */
-	public void setServiceDetails(AmazonServiceException se) {
-		if (ec == null) ec = se.getErrorCode();
-		statusCode = se.getStatusCode();
-		requestId = se.getRequestId();
-		if (se instanceof AmazonS3Exception) {
-			AmazonS3Exception ase = (AmazonS3Exception) se;
-			extendedRequestId = ase.getExtendedRequestId();
-			Map<String, String> details = ase.getAdditionalDetails();
-			if (details != null) {
-				String v = details.get("BucketName");
-				if (v == null) v = details.get("Bucket");
-				if (v != null && v.trim().length() > 0) bucketName = v;
-				v = details.get("Key");
-				if (v != null && v.length() > 0) objectName = v;
-			}
+	public void setServiceDetails(AwsServiceException se) {
+		if (ec == null) ec = AmazonS3Client.errorCode(se);
+		statusCode = se.statusCode();
+		requestId = se.requestId();
+		extendedRequestId = AmazonS3Client.extendedRequestId(se);
+		Map<String, String> details = AmazonS3Client.additionalDetails(se);
+		if (details != null) {
+			String v = details.get("BucketName");
+			if (v == null) v = details.get("Bucket");
+			if (v != null && v.trim().length() > 0) bucketName = v;
+			v = details.get("Key");
+			if (v != null && v.length() > 0) objectName = v;
 		}
 	}
 

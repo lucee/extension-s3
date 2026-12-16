@@ -27,7 +27,6 @@ import java.util.List;
 import org.lucee.extension.resource.ResourceSupport;
 import org.lucee.extension.resource.s3.info.S3Info;
 
-import org.lucee.extension.resource.s3.model.CannedAccessControlList;
 
 import lucee.commons.io.res.Resource;
 import lucee.commons.io.res.ResourceProvider;
@@ -613,7 +612,7 @@ public class S3Resource extends ResourceSupport {
 		src.remove(false);
 	}
 
-	private CannedAccessControlList toACL(Object oACL) throws S3Exception {
+	private String toACL(Object oACL) throws S3Exception {
 		if (oACL == null) return null;
 		String sACL = CFMLEngineFactory.getInstance().getCastUtil().toString(oACL, null);
 		if (Util.isEmpty(sACL, true)) return null;

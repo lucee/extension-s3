@@ -11,7 +11,7 @@ import org.lucee.extension.resource.s3.info.S3Info;
 import org.lucee.extension.resource.s3.region.RegionFactory;
 import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 
-import org.lucee.extension.resource.s3.model.AccessControlList;
+import software.amazon.awssdk.services.s3.model.AccessControlPolicy;
 
 import lucee.commons.io.log.Log;
 
@@ -21,7 +21,7 @@ class S3Cache {
 	ValidUntilMap<S3BucketWrapper> buckets;
 	Map<String, S3BucketExists> existBuckets;
 	final Map<String, ValidUntilMap<S3Info>> objects = new ConcurrentHashMap<String, ValidUntilMap<S3Info>>();
-	final Map<String, ValidUntilElement<AccessControlList>> accessControlLists = new ConcurrentHashMap<String, ValidUntilElement<AccessControlList>>();
+	final Map<String, ValidUntilElement<AccessControlPolicy>> accessControlLists = new ConcurrentHashMap<String, ValidUntilElement<AccessControlPolicy>>();
 	final Map<String, Region> regions = new ConcurrentHashMap<String, Region>();
 	final Map<String, Region> bucketRegions = new ConcurrentHashMap<String, Region>();
 	final Map<String, S3Info> exists = new ConcurrentHashMap<String, S3Info>();

@@ -7,7 +7,7 @@ import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3DeleteResult;
 import org.lucee.extension.resource.s3.S3Util;
 
-import org.lucee.extension.resource.s3.model.DeleteObjectsRequest.KeyVersion;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -121,12 +121,12 @@ public class S3Delete extends S3Function {
 		Struct sct = eng.getCreationUtil().createStruct();
 
 		Array deleted = eng.getCreationUtil().createArray();
-		for (KeyVersion kv: result.getDeleted()) {
-			if (kv.getVersion() == null) deleted.appendEL(kv.getKey());
+		for (ObjectIdentifier kv: result.getDeleted()) {
+			if (kv.versionId() == null) deleted.appendEL(kv.key());
 			else {
 				Struct item = eng.getCreationUtil().createStruct();
-				item.setEL("key", kv.getKey());
-				item.setEL("versionId", kv.getVersion());
+				item.setEL("key", kv.key());
+				item.setEL("versionId", kv.versionId());
 				deleted.appendEL(item);
 			}
 		}

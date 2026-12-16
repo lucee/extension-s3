@@ -18,19 +18,20 @@
  **/
 package org.lucee.extension.resource.s3;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import software.amazon.awssdk.services.s3.model.AccessControlPolicy;
+import software.amazon.awssdk.services.s3.model.Grant;
+import software.amazon.awssdk.services.s3.model.Grantee;
+import software.amazon.awssdk.services.s3.model.Permission;
+import software.amazon.awssdk.services.s3.model.Type;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
-import org.lucee.extension.resource.s3.model.AccessControlList;
-import org.lucee.extension.resource.s3.model.CannedAccessControlList;
-import org.lucee.extension.resource.s3.model.CanonicalGrantee;
-import org.lucee.extension.resource.s3.model.EmailAddressGrantee;
-import org.lucee.extension.resource.s3.model.Grant;
-import org.lucee.extension.resource.s3.model.Grantee;
-import org.lucee.extension.resource.s3.model.GroupGrantee;
-import org.lucee.extension.resource.s3.model.Permission;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -156,37 +157,36 @@ public class AccessControlListUtil {
 		return hash().hashCode();
 	}
 
-	public static Object toAccessControlList(Object objACL) throws S3Exception {
-		if (objACL instanceof CannedAccessControlList || objACL instanceof AccessControlList) return objACL;
+	public static final String GROUP_ALL_USERS = "http://acs.amazonaws.com/groups/global/AllUsers";
+	public static final String GROUP_AUTHENTICATED_USERS = "http://acs.amazonaws.com/groups/global/AuthenticatedUsers";
+	public static final String GROUP_LOG_DELIVERY = "http://acs.amazonaws.com/groups/s3/LogDelivery";
 
+	/**
+	 * a canned ACL (its header value, for example "public-read", see S3.toACL) for a string, an AccessControlPolicy with
+	 * the grants for an array of structs
+	 */
+	public static Object toAccessControlList(Object objACL) throws S3Exception {
+		if (objACL instanceof AccessControlPolicy) return objACL;
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Decision dec = engine.getDecisionUtil();
 		Cast cast = engine.getCastUtil();
-
-		// String
 		if (dec.isSimpleValue(objACL)) {
 			String str = cast.toString(objACL, "");
-			CannedAccessControlList acl = S3.toACL(str, null);
+			String acl = S3.toACL(str, null);
 			if (acl == null) throw new S3Exception("invalid access control list definition [" + str + "], valid values are [" + S3.CANNED_ACL_LIST + "]");
 			return acl;
 		}
-
-		// Array
 		if (dec.isCastableToArray(objACL)) {
 			Array arr = cast.toArray(objACL, null);
 			if (arr == null || arr.size() == 0) return null;
-			AccessControlList acl = new AccessControlList();
-			acl.grantAllPermissions(toGrantAndPermissions(arr));
-			return acl;
+			return AccessControlPolicy.builder().grants(toGrantAndPermissions(arr)).build();
 		}
-
 		throw new S3Exception("access control list must be an array or a string");
 	}
 
 	public static Grant[] toGrantAndPermissions(Object obj) throws S3Exception, PageException {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		if (engine.getDecisionUtil().isArray(obj)) return toGrantAndPermissions(engine.getCastUtil().toArray(obj));
-
 		Grant gap = toGrantAndPermission(engine.getCastUtil().toStruct(obj));
 		return new Grant[] { gap };
 	}
@@ -194,7 +194,6 @@ public class AccessControlListUtil {
 	public static Grant[] toGrantAndPermissions(Array arr) throws S3Exception {
 		Cast caster = CFMLEngineFactory.getInstance().getCastUtil();
 		if (arr == null) throw new S3Exception("ACL Object must be a Array of Structs");
-
 		Struct sct;
 		Iterator<Object> it = arr.valueIterator();
 		List<Grant> acl = new ArrayList<Grant>();
@@ -207,21 +206,13 @@ public class AccessControlListUtil {
 	}
 
 	public static Grant toGrantAndPermission(Struct sct) throws S3Exception {
-		// Permission
 		Permission perm = toPermission(sct);
-
-		// Group
 		Grantee grantee = toGroupGrantee(sct);
-		if (grantee != null) return new Grant(grantee, perm);
-
-		// Email
+		if (grantee != null) return Grant.builder().grantee(grantee).permission(perm).build();
 		grantee = toEmailAddressGrantee(sct);
-		if (grantee != null) return new Grant(grantee, perm);
-
-		// Canonical
+		if (grantee != null) return Grant.builder().grantee(grantee).permission(perm).build();
 		grantee = toCanonicalGrantee(sct);
-		if (grantee != null) return new Grant(grantee, perm);
-
+		if (grantee != null) return Grant.builder().grantee(grantee).permission(perm).build();
 		throw new S3Exception("missing Grantee definition");
 	}
 
@@ -230,67 +221,95 @@ public class AccessControlListUtil {
 		Object oPermission = sct.get(engine.getCastUtil().toKey("permission"), null);
 		String permission = engine.getCastUtil().toString(oPermission, null);
 		if (engine.getStringUtil().isEmpty(permission, true)) throw new S3Exception("missing permission definition");
-
 		permission = permission.toUpperCase().trim();
 		String p = permission;
 		permission = removeWordDelimter(permission);
-
-		if ("FULLCONTROL".equalsIgnoreCase(permission)) return Permission.FullControl;
-		else if ("WRITEACP".equalsIgnoreCase(permission)) return Permission.WriteAcp;
-		else if ("READACP".equalsIgnoreCase(permission)) return Permission.ReadAcp;
-		else if ("WRITE".equalsIgnoreCase(permission)) return Permission.Write;
-
-		else if ("READ".equalsIgnoreCase(permission)) return Permission.Read;
-		else if ("PUBLIC-READ".equalsIgnoreCase(permission)) return Permission.Read;
-		else if ("PUBLICREAD".equalsIgnoreCase(permission)) return Permission.Read;
-		else if ("PUBLIC_READ".equalsIgnoreCase(permission)) return Permission.Read;
-
+		if ("FULLCONTROL".equalsIgnoreCase(permission)) return Permission.FULL_CONTROL;
+		else if ("WRITEACP".equalsIgnoreCase(permission)) return Permission.WRITE_ACP;
+		else if ("READACP".equalsIgnoreCase(permission)) return Permission.READ_ACP;
+		else if ("WRITE".equalsIgnoreCase(permission)) return Permission.WRITE;
+		else if ("READ".equalsIgnoreCase(permission)) return Permission.READ;
+		else if ("PUBLIC-READ".equalsIgnoreCase(permission)) return Permission.READ;
+		else if ("PUBLICREAD".equalsIgnoreCase(permission)) return Permission.READ;
+		else if ("PUBLIC_READ".equalsIgnoreCase(permission)) return Permission.READ;
 		else throw new S3Exception("invalid permission definition [" + p + "], valid permissions are [FULL_CONTROL, WRITE, WRITE_ACP, READ, READ_ACP]");
-
 	}
 
-	private static GroupGrantee toGroupGrantee(Struct sct) throws S3Exception {
+	private static Grantee toGroupGrantee(Struct sct) throws S3Exception {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Object oGroup = sct.get(engine.getCastUtil().toKey("group"), null);
-
 		if (oGroup != null) {
 			String group = engine.getCastUtil().toString(oGroup, null);
-
 			if (group == null) throw new S3Exception("invalid object type for group definition");
-
 			group = removeWordDelimter(group);
-			if ("all".equalsIgnoreCase(group) || "allusers".equalsIgnoreCase(group)) return GroupGrantee.AllUsers;
+			if ("all".equalsIgnoreCase(group) || "allusers".equalsIgnoreCase(group)) return group(GROUP_ALL_USERS);
 			if ("authenticated".equalsIgnoreCase(group) || "AuthenticatedUser".equalsIgnoreCase(group) || "AuthenticatedUsers".equalsIgnoreCase(group))
-				return GroupGrantee.AuthenticatedUsers;
-			if ("logdelivery".equalsIgnoreCase(group)) return GroupGrantee.LogDelivery;
+				return group(GROUP_AUTHENTICATED_USERS);
+			if ("logdelivery".equalsIgnoreCase(group)) return group(GROUP_LOG_DELIVERY);
 			throw new S3Exception("invalid group definition [" + group + "], valid group defintions are are " + "[all,authenticated,log_delivery]");
 		}
 		return null;
 	}
 
-	private static EmailAddressGrantee toEmailAddressGrantee(Struct sct) throws S3Exception {
+	private static Grantee group(String uri) {
+		return Grantee.builder().type(Type.GROUP).uri(uri).build();
+	}
+
+	private static Grantee toEmailAddressGrantee(Struct sct) throws S3Exception {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Object oEmail = sct.get(engine.getCastUtil().toKey("email"), null);
 		if (oEmail != null) {
 			String email = engine.getCastUtil().toString(oEmail, null);
 			if (email == null) throw new S3Exception("invalid object type for email definition");
-			return new EmailAddressGrantee(removeWordDelimter(email));
+			return Grantee.builder().type(Type.AMAZON_CUSTOMER_BY_EMAIL).emailAddress(removeWordDelimter(email)).build();
 		}
 		return null;
 	}
 
-	private static CanonicalGrantee toCanonicalGrantee(Struct sct) throws S3Exception {
+	private static Grantee toCanonicalGrantee(Struct sct) throws S3Exception {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Object oId = sct.get(engine.getCastUtil().toKey("id"), null);
 		if (oId != null) {
 			String id = engine.getCastUtil().toString(oId, null);
 			if (id == null) throw new S3Exception("invalid object type for id definition");
-			CanonicalGrantee canonical = new CanonicalGrantee(id);
+			Grantee.Builder canonical = Grantee.builder().type(Type.CANONICAL_USER).id(id);
 			String displayName = engine.getCastUtil().toString(sct.get(engine.getCastUtil().toKey("displayName"), null), null);
-			if (!Util.isEmpty(displayName, true)) canonical.setDisplayName(displayName);
-			return canonical;
+			if (!Util.isEmpty(displayName, true)) canonical.displayName(displayName);
+			return canonical.build();
 		}
 		return null;
+	}
+
+	/**
+	 * the identifier of a grantee: the uri of a group, the email address or the canonical id
+	 */
+	public static String identifier(Grantee grantee) {
+		if (grantee.type() == Type.GROUP) return grantee.uri();
+		if (grantee.type() == Type.AMAZON_CUSTOMER_BY_EMAIL) return grantee.emailAddress();
+		return grantee.id();
+	}
+
+	private static String typeIdentifier(Grantee grantee) {
+		if (grantee.type() == Type.GROUP) return "uri";
+		if (grantee.type() == Type.AMAZON_CUSTOMER_BY_EMAIL) return "emailAddress";
+		return "id";
+	}
+
+	/**
+	 * the x-amz-grant-* headers for the grants of a put, copy, create multipart upload or create bucket request (per
+	 * permission: type="identifier", ...)
+	 */
+	public static Map<String, String> toGrantHeaders(List<Grant> grants) {
+		Map<String, String> map = new LinkedHashMap<String, String>();
+		if (grants == null) return map;
+		for (Grant g: grants) {
+			if (g.grantee() == null || g.permission() == null || g.permission() == Permission.UNKNOWN_TO_SDK_VERSION) continue;
+			String header = "x-amz-grant-" + g.permissionAsString().toLowerCase().replace('_', '-');
+			String v = typeIdentifier(g.grantee()) + "=\"" + identifier(g.grantee()) + "\"";
+			String existing = map.get(header);
+			map.put(header, existing == null ? v : existing + ", " + v);
+		}
+		return map;
 	}
 
 	public static Array toArray(List<Grant> grants) {
@@ -299,8 +318,8 @@ public class AccessControlListUtil {
 		Array arr = engine.getCreationUtil().createArray();
 		if (grants != null && grants.size() > 0) {
 			for (Grant g: grants) {
-				sct = toStruct(g.getGrantee());
-				sct.setEL(engine.getCreationUtil().createKey("permission"), g.getPermission().toString());
+				sct = toStruct(g.grantee());
+				sct.setEL(engine.getCreationUtil().createKey("permission"), g.permissionAsString());
 				arr.appendEL(sct);
 			}
 		}
@@ -310,28 +329,29 @@ public class AccessControlListUtil {
 	private static Struct toStruct(Grantee grantee) {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
 		Creation creator = engine.getCreationUtil();
-
 		Struct sct = creator.createStruct();
-		sct.setEL(creator.createKey("id"), grantee.getIdentifier());
-
-		// Group
-		if (grantee instanceof GroupGrantee) {
-			if (GroupGrantee.AllUsers.equals(grantee)) sct.setEL(creator.createKey("group"), "all");
-			else if (GroupGrantee.AuthenticatedUsers.equals(grantee)) sct.setEL(creator.createKey("group"), "authenticated");
-			else if (GroupGrantee.LogDelivery.equals(grantee)) sct.setEL(creator.createKey("group"), "log_delivery");
+		if (grantee == null) {
+			sct.setEL(creator.createKey("id"), null);
+			return sct;
 		}
-
-		// E-Mail
-		else if (grantee instanceof EmailAddressGrantee) {
-			sct.setEL(creator.createKey("email"), grantee.getIdentifier());
+		sct.setEL(creator.createKey("id"), identifier(grantee));
+		if (grantee.type() == Type.GROUP) {
+			String uri = grantee.uri();
+			if (GROUP_ALL_USERS.equals(uri)) sct.setEL(creator.createKey("group"), "all");
+			else if (GROUP_AUTHENTICATED_USERS.equals(uri)) sct.setEL(creator.createKey("group"), "authenticated");
+			else if (GROUP_LOG_DELIVERY.equals(uri)) sct.setEL(creator.createKey("group"), "log_delivery");
+			// like SDK v1: a group that is not known is handled as a canonical user with the uri as id
+			else sct.setEL(creator.createKey("displayName"), null);
 		}
-
-		// Canonical
-		else if (grantee instanceof CanonicalGrantee) {
-			sct.setEL(creator.createKey("displayName"), ((CanonicalGrantee) grantee).getDisplayName());
+		else if (grantee.type() == Type.AMAZON_CUSTOMER_BY_EMAIL) {
+			sct.setEL(creator.createKey("email"), grantee.emailAddress());
+		}
+		else {
+			sct.setEL(creator.createKey("displayName"), grantee.displayName());
 		}
 		return sct;
 	}
+
 
 	private static String removeWordDelimter(String str) {
 		Strings util = CFMLEngineFactory.getInstance().getStringUtil();

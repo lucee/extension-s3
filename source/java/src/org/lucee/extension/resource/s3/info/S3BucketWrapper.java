@@ -1,10 +1,12 @@
 package org.lucee.extension.resource.s3.info;
 
+import java.util.Date;
+
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Exception;
 
-import org.lucee.extension.resource.s3.model.Bucket;
-import org.lucee.extension.resource.s3.model.Owner;
+import software.amazon.awssdk.services.s3.model.Bucket;
+import software.amazon.awssdk.services.s3.model.Owner;
 
 import lucee.commons.io.log.Log;
 import lucee.runtime.type.Array;
@@ -13,10 +15,12 @@ import lucee.runtime.type.Struct;
 public class S3BucketWrapper extends S3InfoSupport {
 
 	private Bucket bucket;
+	private Owner owner;
 	private long cachedAt;
 
-	public S3BucketWrapper(S3 s3, Bucket bucket, long cachedAt, Log log) {
+	public S3BucketWrapper(S3 s3, Bucket bucket, Owner owner, long cachedAt, Log log) {
 		super(s3, log);
+		this.owner = owner;
 		this.bucket = bucket;
 		this.cachedAt = cachedAt;
 	}
@@ -28,7 +32,7 @@ public class S3BucketWrapper extends S3InfoSupport {
 
 	@Override
 	public long getLastModified() {
-		return bucket.getCreationDate().getTime();
+		return bucket.creationDate().toEpochMilli();
 	}
 
 	@Override
@@ -53,7 +57,7 @@ public class S3BucketWrapper extends S3InfoSupport {
 
 	@Override
 	public String getBucketName() {
-		return bucket.getName();
+		return bucket.name();
 	}
 
 	@Override
@@ -77,7 +81,7 @@ public class S3BucketWrapper extends S3InfoSupport {
 
 	@Override
 	public Owner getOwner() {
-		return bucket.getOwner();
+		return owner;
 	}
 
 	@Override
@@ -98,7 +102,7 @@ public class S3BucketWrapper extends S3InfoSupport {
 		Array acl = s3.getAccessControlListRaw(getBucketName(), null);
 		if (acl != null) data.setEL("acl", acl);
 
-		data.setEL("creationDate", bucket.getCreationDate());
+		data.setEL("creationDate", bucket.creationDate() == null ? null : Date.from(bucket.creationDate()));
 		return data;
 	}
 

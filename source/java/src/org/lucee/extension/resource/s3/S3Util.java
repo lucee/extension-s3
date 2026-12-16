@@ -5,7 +5,7 @@ import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.List;
 
-import org.lucee.extension.resource.s3.model.S3Object;
+import software.amazon.awssdk.core.ResponseInputStream;
 
 import lucee.commons.io.res.Resource;
 import lucee.loader.engine.CFMLEngine;
@@ -203,7 +203,7 @@ public class S3Util {
 		return pe;
 	}
 
-	public static void closeS3Object(S3Object obj) {
+	public static void closeS3Object(ResponseInputStream<?> obj) {
 		if (obj == null) return;
 		try {
 			obj.close();
@@ -213,9 +213,9 @@ public class S3Util {
 		}
 	}
 
-	public static void closeS3Objects(List<S3Object> objects) {
+	public static void closeS3Objects(List<? extends ResponseInputStream<?>> objects) {
 		if (objects == null || objects.isEmpty()) return;
-		for (S3Object obj: objects) {
+		for (ResponseInputStream<?> obj: objects) {
 			closeS3Object(obj);
 		}
 	}

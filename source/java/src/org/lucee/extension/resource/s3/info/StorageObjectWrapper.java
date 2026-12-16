@@ -30,9 +30,9 @@ import java.util.Map.Entry;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Exception;
 
-import org.lucee.extension.resource.s3.model.ObjectMetadata;
-import org.lucee.extension.resource.s3.model.Owner;
-import org.lucee.extension.resource.s3.model.S3ObjectSummary;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.Owner;
+import software.amazon.awssdk.services.s3.model.S3Object;
 
 import lucee.commons.io.log.Log;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -43,13 +43,15 @@ import lucee.runtime.util.Cast;
 
 public final class StorageObjectWrapper extends S3InfoSupport {
 
-	private final S3ObjectSummary so;
+	private final String bucketName;
+	private final S3Object so;
 	private long cachedAt;
 	private Boolean isDirectory;
 	private String contentType;
 
-	public StorageObjectWrapper(S3 s3, S3ObjectSummary so, long cachedAt, Log log) {
+	public StorageObjectWrapper(S3 s3, String bucketName, S3Object so, long cachedAt, Log log) {
 		super(s3, log);
+		this.bucketName = bucketName;
 		this.so = so;
 		this.cachedAt = cachedAt;
 	}
@@ -59,14 +61,14 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	 */
 	@Override
 	public String getBucketName() {
-		return so.getBucketName();
+		return bucketName;
 	}
 
 	/**
 	 * @return the key
 	 */
 	public String getKey() {
-		return so.getKey();
+		return so.key();
 	}
 
 	/**
@@ -82,14 +84,14 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	 */
 	@Override
 	public long getLastModified() {
-		return so.getLastModified() == null ? 0 : so.getLastModified().getTime();
+		return so.lastModified() == null ? 0 : so.lastModified().toEpochMilli();
 	}
 
 	/**
 	 * @return the eTag
 	 */
 	public String getETag() {
-		return so.getETag();
+		return S3.removeQuotes(so.eTag());
 	}
 
 	/**
@@ -97,38 +99,38 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	 */
 	@Override
 	public long getSize() {
-		return so.getSize();
+		return so.size() == null ? 0 : so.size().longValue();
 	}
 
 	/**
 	 * @return the storageClass
 	 */
 	public String getStorageClass() {
-		return so.getStorageClass();
+		return so.storageClassAsString();
 	}
 
 	/**
 	 * @return the ownerIdKey
 	 */
 	public String getOwnerId() {
-		Owner owner = so.getOwner();
-		return owner == null ? null : owner.getId();
+		Owner owner = so.owner();
+		return owner == null ? null : owner.id();
 	}
 
 	/**
 	 * @return the ownerDisplayName
 	 */
 	public String getOwnerDisplayName() {
-		Owner owner = so.getOwner();
-		return owner == null ? null : owner.getDisplayName();
+		Owner owner = so.owner();
+		return owner == null ? null : owner.displayName();
 	}
 
 	public URL getLink(int secondsValid) throws InvalidKeyException, NoSuchAlgorithmException, IOException {
-		return s3.urlRaw(so.getBucketName(), so.getKey(), secondsValid * 1000);
+		return s3.urlRaw(bucketName, so.key(), secondsValid * 1000);
 	}
 
 	public InputStream getInputStream() throws S3Exception {
-		return s3.getInputStreamRaw(so.getBucketName(), so.getKey());
+		return s3.getInputStreamRaw(bucketName, so.key());
 	}
 
 	@Override
@@ -150,14 +152,14 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	@Override
 	public boolean isDirectory() {
 		if (isDirectory != null) return isDirectory.booleanValue();
-		if (so.getSize() > 0) return isDirectory = false;
-		if (so.getKey().endsWith("/")) return isDirectory = true;
+		if (getSize() > 0) return isDirectory = false;
+		if (so.key().endsWith("/")) return isDirectory = true;
 		return isDirectory = "application/x-directory".equalsIgnoreCase(getContentType());
 	}
 
 	@Override
 	public String getObjectName() {
-		return so.getKey();
+		return so.key();
 	}
 
 	@Override
@@ -170,13 +172,13 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 		return cachedAt;
 	}
 
-	public S3ObjectSummary getStorageObject() {
+	public S3Object getStorageObject() {
 		return so;
 	}
 
 	@Override
 	public Owner getOwner() {
-		return so.getOwner();
+		return so.owner();
 	}
 
 	@Override
@@ -206,14 +208,14 @@ public final class StorageObjectWrapper extends S3InfoSupport {
 	public Struct getMetaData() throws S3Exception {
 		Struct data = super.getMetaData();
 
-		ObjectMetadata omd = s3.getObjectMetadataRaw(getBucketName(), getObjectName());
+		HeadObjectResponse omd = s3.getObjectMetadataRaw(getBucketName(), getObjectName());
 
 		// flat keys (raw headers, typed headers, user metadata)
 		MetaDataStructs.addFlat(data, omd);
 
 		Array acl = s3.getAccessControlListRaw(getBucketName(), getObjectName());
 		if (acl != null) data.setEL("acl", acl);
-		if (omd.getVersionId() != null) data.setEL("versionId", omd.getVersionId());
+		if (omd.versionId() != null) data.setEL("versionId", omd.versionId());
 
 		// the same information with the original names, see LDEV-6840
 		data.setEL("metadata", MetaDataStructs.toMetadata(omd));
