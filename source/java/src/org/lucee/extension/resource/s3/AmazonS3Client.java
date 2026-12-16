@@ -525,6 +525,16 @@ public class AmazonS3Client {
 			ex.setRequestId(requestId);
 			ex.setExtendedRequestId(hostId);
 		}
+		else if (details != null && !isEmpty(details.errorCode())) {
+			// the SDK parsed the error document already (the raw body is not always kept)
+			addDetail(additional, Headers.S3_BUCKET_REGION, bucketRegion);
+			ex = new AmazonS3Exception(details.errorMessage(), se);
+			ex.setErrorCode(details.errorCode());
+			ex.setRequestId(se.requestId());
+			if (se instanceof software.amazon.awssdk.services.s3.model.S3Exception) {
+				ex.setExtendedRequestId(((software.amazon.awssdk.services.s3.model.S3Exception) se).extendedRequestId());
+			}
+		}
 		else {
 			// no error document (HEAD) or one that cannot be parsed: what the status line and the headers tell
 			String statusText = rsp == null ? null : rsp.statusText().orElse(null);
@@ -544,6 +554,10 @@ public class AmazonS3Client {
 		return ex;
 	}
 
+	private static boolean isEmpty(String str) {
+		return str == null || str.trim().isEmpty();
+	}
+
 	private static void addDetail(Map<String, String> map, String key, String value) {
 		if (value == null || value.trim().isEmpty()) return;
 		String existing = map.get(key);
@@ -554,7 +568,12 @@ public class AmazonS3Client {
 		try {
 			DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
 			f.setNamespaceAware(true);
-			f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+			// not every parser supports this feature (the one found in the Lucee environment may differ)
+			try {
+				f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+			}
+			catch (Exception ignore) {
+			}
 			f.setExpandEntityReferences(false);
 			DocumentBuilder b = f.newDocumentBuilder();
 			Document doc = b.parse(new InputSource(new StringReader(raw)));
