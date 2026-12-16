@@ -24,6 +24,12 @@ on:
           - snapshot
         default: release
 
+# LDEV-7160: the 3.0 line is in development. Its builds (SNAPSHOT, ALPHA, BETA, RC) only go to
+# maven.lucee-services.com (s3 job) and GitHub pre-releases, never to Maven Central or the Central
+# snapshot repository, and a final release is refused. Set to "true" only once 3.0 may go to Central.
+env:
+  MAVEN_CENTRAL: "false"
+
 jobs:
   setup:
     runs-on: ubuntu-latest
@@ -86,6 +92,10 @@ jobs:
             snapshot) SUFFIX="none" ;;
             *) echo "::error::unknown release type [${RELEASE_TYPE}]"; exit 1 ;;
           esac
+          if [[ "$SUFFIX" == "" && "$MAVEN_CENTRAL" != "true" ]]; then
+            echo "::error::final releases are disabled on this branch (MAVEN_CENTRAL=$MAVEN_CENTRAL), use rc, beta or alpha"
+            exit 1
+          fi
           if [[ "$SUFFIX" != "none" ]]; then
             if [[ "$VERSION" != *-SNAPSHOT ]]; then
               echo "::error::A release run needs a -SNAPSHOT version in pom.xml (found ${VERSION})"
@@ -354,7 +364,14 @@ jobs:
           VERSION: ${{ needs.setup.outputs.version }}
         run: |
           set -euo pipefail
-          if [[ "$VERSION" == *-SNAPSHOT ]]; then
+          if [[ "$MAVEN_CENTRAL" != "true" && "$VERSION" == *-SNAPSHOT ]]; then
+            # not published to the Central snapshot repository, only to S3 (s3 job below)
+            echo "------- Maven Install snapshot $VERSION on ${{ github.event_name }}, S3 only -------";
+            mvn -B -e -f pom.xml clean install -Dgoal=install --settings maven-settings.xml
+          elif [[ "$MAVEN_CENTRAL" != "true" && ! "$VERSION" =~ -(RC|BETA|ALPHA)$ ]]; then
+            echo "::error::[$VERSION] would be deployed to Maven Central, which is disabled on this branch"
+            exit 1
+          elif [[ "$VERSION" == *-SNAPSHOT ]]; then
             echo "------- Maven Deploy snapshot ${VERSION} on ${{ github.event_name }} -------";
             mvn -B -e -f pom.xml clean deploy -Dgoal=deploy --settings maven-settings.xml
           elif [[ "$VERSION" =~ -(RC|BETA|ALPHA)$ ]]; then
