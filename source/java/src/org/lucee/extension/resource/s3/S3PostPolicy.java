@@ -1,5 +1,8 @@
 package org.lucee.extension.resource.s3;
 
+import software.amazon.awssdk.auth.credentials.AwsCredentials;
+import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
+
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -17,9 +20,6 @@ import java.util.TreeMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import org.lucee.extension.resource.s3.model.AWSCredentials;
-import org.lucee.extension.resource.s3.model.AWSSessionCredentials;
-import org.lucee.extension.resource.s3.model.CannedAccessControlList;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -98,7 +98,7 @@ public final class S3PostPolicy {
 		if (v != null) {
 			if (!dec.isSimpleValue(v)) throw new S3Exception("the condition acl must be a canned ACL (a string), grants (an array) are not possible in a POST policy");
 			Object acl = AccessControlListUtil.toAccessControlList(v);
-			if (!(acl instanceof CannedAccessControlList)) throw new S3Exception("the condition acl must be a canned ACL");
+			if (!(acl instanceof String)) throw new S3Exception("the condition acl must be a canned ACL");
 			String str = acl.toString();
 			conditions.add(exact("acl", str));
 			fields.put("acl", str);
@@ -188,11 +188,11 @@ public final class S3PostPolicy {
 	 * @param url the form action
 	 * @return struct {url, fields, expiration}
 	 */
-	public Struct sign(String bucket, String region, String url, AWSCredentials credentials, long now) throws S3Exception {
-		String accessKeyId = credentials == null ? null : credentials.getAWSAccessKeyId();
-		String secret = credentials == null ? null : credentials.getAWSSecretKey();
+	public Struct sign(String bucket, String region, String url, AwsCredentials credentials, long now) throws S3Exception {
+		String accessKeyId = credentials == null ? null : credentials.accessKeyId();
+		String secret = credentials == null ? null : credentials.secretAccessKey();
 		if (Util.isEmpty(accessKeyId, true) || Util.isEmpty(secret, true)) throw new S3Exception("no credentials to sign the POST policy");
-		String token = credentials instanceof AWSSessionCredentials ? ((AWSSessionCredentials) credentials).getSessionToken() : null;
+		String token = credentials instanceof AwsSessionCredentials ? ((AwsSessionCredentials) credentials).sessionToken() : null;
 		if (Util.isEmpty(token, true)) token = null;
 
 		Date date = new Date(now);

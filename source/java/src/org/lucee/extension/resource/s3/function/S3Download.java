@@ -12,7 +12,8 @@ import java.util.Arrays;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Util;
 
-import org.lucee.extension.resource.s3.model.S3Object;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 import lucee.commons.io.res.Resource;
 import lucee.commons.lang.types.RefInteger;
@@ -98,7 +99,7 @@ public class S3Download extends S3Function {
 		}
 
 		// create S3 Instance
-		S3Object obj = null;
+		ResponseInputStream<GetObjectResponse> obj = null;
 		try {
 			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
 			obj = s3.getData(bucketName, objectName, range, versionId);

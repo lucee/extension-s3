@@ -37,63 +37,39 @@ import org.lucee.extension.resource.s3.region.RegionFactory;
 import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 import org.lucee.extension.resource.s3.util.XMLUtil;
 
-import org.lucee.extension.resource.s3.model.AmazonServiceException;
-import org.lucee.extension.resource.s3.model.HttpMethod;
-import org.lucee.extension.resource.s3.model.Headers;
-import org.lucee.extension.resource.s3.model.AccessControlList;
-import org.lucee.extension.resource.s3.model.AmazonS3Exception;
-import org.lucee.extension.resource.s3.model.Bucket;
-import org.lucee.extension.resource.s3.model.CanonicalGrantee;
-import org.lucee.extension.resource.s3.model.CannedAccessControlList;
-import org.lucee.extension.resource.s3.model.CompleteMultipartUploadRequest;
-import org.lucee.extension.resource.s3.model.CopyObjectRequest;
-import org.lucee.extension.resource.s3.model.CopyPartRequest;
-import org.lucee.extension.resource.s3.model.CopyPartResult;
-import org.lucee.extension.resource.s3.model.GetObjectMetadataRequest;
-import org.lucee.extension.resource.s3.model.AbortMultipartUploadRequest;
-import org.lucee.extension.resource.s3.model.CreateBucketRequest;
-import org.lucee.extension.resource.s3.model.DeleteObjectsRequest;
-import org.lucee.extension.resource.s3.model.MultiObjectDeleteException;
-import org.lucee.extension.resource.s3.model.MultiObjectDeleteException.DeleteError;
-import org.lucee.extension.resource.s3.model.GetObjectRequest;
-import org.lucee.extension.resource.s3.model.DeleteObjectsRequest.KeyVersion;
-import org.lucee.extension.resource.s3.model.GeneratePresignedUrlRequest;
-import org.lucee.extension.resource.s3.model.Grant;
-import org.lucee.extension.resource.s3.model.Grantee;
-import org.lucee.extension.resource.s3.model.GroupGrantee;
-import org.lucee.extension.resource.s3.model.InitiateMultipartUploadRequest;
-import org.lucee.extension.resource.s3.model.InitiateMultipartUploadResult;
-import org.lucee.extension.resource.s3.model.ListObjectsRequest;
-import org.lucee.extension.resource.s3.model.ListVersionsRequest;
-import org.lucee.extension.resource.s3.model.ObjectListing;
-import org.lucee.extension.resource.s3.model.ObjectMetadata;
-import org.lucee.extension.resource.s3.model.Owner;
-import org.lucee.extension.resource.s3.model.ListMultipartUploadsRequest;
-import org.lucee.extension.resource.s3.model.MultipartUploadListing;
-import org.lucee.extension.resource.s3.model.ListPartsRequest;
-import org.lucee.extension.resource.s3.model.PartListing;
-import org.lucee.extension.resource.s3.model.PartSummary;
-import org.lucee.extension.resource.s3.model.MultipartUpload;
-import org.lucee.extension.resource.s3.model.CompleteMultipartUploadResult;
-import org.lucee.extension.resource.s3.model.AbortMultipartUploadRequest;
-import org.lucee.extension.resource.s3.model.PartETag;
-import org.lucee.extension.resource.s3.model.Permission;
-import org.lucee.extension.resource.s3.model.PutObjectRequest;
-import org.lucee.extension.resource.s3.model.ResponseHeaderOverrides;
-import org.lucee.extension.resource.s3.model.S3Object;
-import org.lucee.extension.resource.s3.model.S3ObjectSummary;
-import org.lucee.extension.resource.s3.model.S3VersionSummary;
-import org.lucee.extension.resource.s3.model.SSEAlgorithm;
-import org.lucee.extension.resource.s3.model.SSEAwsKeyManagementParams;
-import org.lucee.extension.resource.s3.model.SSECustomerKey;
-import org.lucee.extension.resource.s3.model.UploadPartRequest;
-import org.lucee.extension.resource.s3.model.UploadPartResult;
-import org.lucee.extension.resource.s3.model.VersionListing;
 
+import static org.lucee.extension.resource.s3.AmazonS3Client.errorCode;
+import static org.lucee.extension.resource.s3.AmazonS3Client.errorMessage;
+import static org.lucee.extension.resource.s3.AmazonS3Client.ovr;
+
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.http.SdkHttpMethod;
+import software.amazon.awssdk.services.s3.model.AccessControlPolicy;
+import software.amazon.awssdk.services.s3.model.Bucket;
+import software.amazon.awssdk.services.s3.model.CommonPrefix;
+import software.amazon.awssdk.services.s3.model.CompletedPart;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.DeleteMarkerEntry;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.Grant;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.ObjectVersion;
+import software.amazon.awssdk.services.s3.model.Owner;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadResponse;
 import lucee.commons.io.log.Log;
 import lucee.commons.io.res.Resource;
-import org.lucee.extension.resource.s3.model.AWSCredentials;
-import org.lucee.extension.resource.s3.model.AmazonClientException;
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
 import lucee.loader.util.Util;
@@ -368,7 +344,7 @@ public class S3 {
 		createFileRaw(toRemoteBucket(bucketName, region), objectName, acl, region);
 	}
 
-	public S3Object getData(String bucketName, String objectName) throws S3Exception {
+	public ResponseInputStream<GetObjectResponse> getData(String bucketName, String objectName) throws S3Exception {
 		return getDataRaw(rb(bucketName), objectName);
 	}
 
@@ -380,7 +356,7 @@ public class S3 {
 		return getInputStreamRaw(rb(bucketName), objectName);
 	}
 
-	public S3ObjectSummary getInfo(String bucketName, String objectName) throws S3Exception {
+	public S3Object getInfo(String bucketName, String objectName) throws S3Exception {
 		return getInfoRaw(rb(bucketName), objectName);
 	}
 
@@ -439,7 +415,7 @@ public class S3 {
 		return visible;
 	}
 
-	public List<S3Object> listObjects(String bucketName) throws S3Exception {
+	public List<ResponseInputStream<GetObjectResponse>> listObjects(String bucketName) throws S3Exception {
 		return listObjectsRaw(rb(bucketName));
 	}
 
@@ -468,7 +444,7 @@ public class S3 {
 		return existsRaw(rb(bucketName), objectName);
 	}
 
-	public String getContentType(String bucketName, String objectName) throws AmazonServiceException, S3Exception {
+	public String getContentType(String bucketName, String objectName) throws S3Exception {
 		return getContentTypeRaw(rb(bucketName), objectName);
 	}
 
@@ -541,7 +517,7 @@ public class S3 {
 		return getMetaDataLeanRaw(rb(bucketName), objectName);
 	}
 
-	public ObjectMetadata getObjectMetadata(String bucketName, String objectName) throws S3Exception {
+	public HeadObjectResponse getObjectMetadata(String bucketName, String objectName) throws S3Exception {
 		return getObjectMetadataRaw(rb(bucketName), objectName);
 	}
 
@@ -583,7 +559,7 @@ public class S3 {
 	 * @param range {start, end} of the bytes to read, end can be Long.MAX_VALUE for no end, null for the whole object
 	 * @param versionId version of the object to read, null for the latest version
 	 */
-	public S3Object getData(String bucketName, String objectName, long[] range, String versionId) throws S3Exception {
+	public ResponseInputStream<GetObjectResponse> getData(String bucketName, String objectName, long[] range, String versionId) throws S3Exception {
 		return getDataRaw(rb(bucketName), objectName, range, versionId);
 	}
 
@@ -606,7 +582,7 @@ public class S3 {
 	 * 
 	 * @param keys the objects to delete, with a version id only that version is deleted
 	 */
-	public S3DeleteResult deleteObjects(String bucketName, List<KeyVersion> keys) throws S3Exception {
+	public S3DeleteResult deleteObjects(String bucketName, List<ObjectIdentifier> keys) throws S3Exception {
 		return deleteObjectsRaw(rb(bucketName), keys);
 	}
 
@@ -684,11 +660,11 @@ public class S3 {
 				b = client.createBucket(cbr);
 				if (log != null) log.debug("S3", "created bucket [" + bucketName + "]");
 			}
-			catch (AmazonServiceException ase) {
+			catch (AwsServiceException ase) {
 				// TODO better way to handle this situation
 				// The authorization header is malformed; the region 'us-east-1' is wrong; expecting 'us-east-2'
-				if (Util.isEmpty(targetRegion) && "AuthorizationHeaderMalformed".equals(ase.getErrorCode()) && ase.getErrorMessage().indexOf("is wrong; expecting") != -1) {
-					String expectedRegion = extractExpectedRegion(ase.getErrorMessage(), ase);
+				if (Util.isEmpty(targetRegion) && "AuthorizationHeaderMalformed".equals(errorCode(ase)) && errorMessage(ase).indexOf("is wrong; expecting") != -1) {
+					String expectedRegion = extractExpectedRegion(errorMessage(ase), ase);
 					if (expectedRegion != null && !expectedRegion.equalsIgnoreCase(defaultRegion)) {
 						client = getAmazonS3(null, expectedRegion);
 						b = client.createBucket(cbr);
@@ -710,13 +686,13 @@ public class S3 {
 			flushExists(bucketName, false);
 			return b;
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se, "could not create the bucket [" + bucketName
 					+ "], please consult the following website to learn about Bucket Restrictions and limitations: https://docs.aws.amazon.com/AmazonS3/latest/dev/BucketRestrictions.html");
 		}
 	}
 
-	private String extractExpectedRegion(String msg, AmazonServiceException ase) {
+	private String extractExpectedRegion(String msg, AwsServiceException ase) {
 
 		// The authorization header is malformed; the region 'us-east-1' is wrong; expecting 'us-east-2'
 		int startIndex = msg.indexOf("expecting '");
@@ -764,7 +740,7 @@ public class S3 {
 		flushExists(bucketName, objectName);
 		try {
 			// create meta-data for your folder and set content-length to 0
-			ObjectMetadata md = new ObjectMetadata();
+			HeadObjectResponse md = new HeadObjectResponse();
 			md.setContentType("application/x-directory");
 			md.setContentLength(0L);
 			md.setLastModified(new Date());
@@ -780,8 +756,8 @@ public class S3 {
 				flushExists(bucketName, objectName);
 				if (log != null) log.debug("S3", "put object (directory) [" + bucketName + "/" + objectName + "]");
 			}
-			catch (AmazonServiceException ase) {
-				if (ase.getErrorCode().equals("NoSuchBucket")) {
+			catch (AwsServiceException ase) {
+				if ("NoSuchBucket".equals(errorCode(ase))) {
 					createDirectoryRaw(bucketName, acl, region);
 					client.putObject(por);
 					flushExists(bucketName, objectName);
@@ -794,7 +770,7 @@ public class S3 {
 			}
 
 		}
-		catch (AmazonServiceException ase) {
+		catch (AwsServiceException ase) {
 			throw toS3Exception(ase);
 		}
 	}
@@ -814,7 +790,7 @@ public class S3 {
 
 		flushExists(bucketName, objectName);
 
-		ObjectMetadata md = new ObjectMetadata();
+		HeadObjectResponse md = new HeadObjectResponse();
 		// md.setContentType("application/x-directory");
 		// md.setContentLength(0L);
 		md.setLastModified(new Date());
@@ -831,8 +807,8 @@ public class S3 {
 				flushExists(bucketName, objectName);
 				if (log != null) log.debug("S3", "put object (file) [" + bucketName + "/" + objectName + "]");
 			}
-			catch (AmazonServiceException ase) {
-				if (ase.getErrorCode().equals("NoSuchBucket")) {
+			catch (AwsServiceException ase) {
+				if ("NoSuchBucket".equals(errorCode(ase))) {
 					createDirectoryRaw(bucketName, acl, region);
 					client.putObject(por);
 					flushExists(bucketName, objectName);
@@ -845,12 +821,12 @@ public class S3 {
 			}
 
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 	}
 
-	public S3Object getDataRaw(String bucketName, String objectName) throws S3Exception {
+	public ResponseInputStream<GetObjectResponse> getDataRaw(String bucketName, String objectName) throws S3Exception {
 		return getDataRaw(bucketName, objectName, null, null);
 	}
 
@@ -859,7 +835,7 @@ public class S3 {
 	 *            whole object
 	 * @param versionId version of the object to read, null for the latest version
 	 */
-	public S3Object getDataRaw(String bucketName, String objectName, long[] range, String versionId) throws S3Exception {
+	public ResponseInputStream<GetObjectResponse> getDataRaw(String bucketName, String objectName, long[] range, String versionId) throws S3Exception {
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
 
@@ -876,7 +852,7 @@ public class S3 {
 			}
 			return client.getObject(gor);
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -921,7 +897,7 @@ public class S3 {
 			while (versionListing.isTruncated());
 			return data;
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -936,12 +912,12 @@ public class S3 {
 		try {
 			return new org.lucee.extension.resource.s3.util.S3ObjectInputStream(getDataRaw(bucketName, objectName));
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 	}
 
-	public S3ObjectSummary getInfoRaw(String bucketName, String objectName) throws S3Exception {
+	public S3Object getInfoRaw(String bucketName, String objectName) throws S3Exception {
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
 
@@ -1207,7 +1183,7 @@ public class S3 {
 
 			return client.generatePresignedUrl(generatePresignedUrlRequest);
 		}
-		catch (AmazonServiceException ase) {
+		catch (AwsServiceException ase) {
 			throw toS3Exception(ase);
 		}
 		finally {
@@ -1324,7 +1300,7 @@ public class S3 {
 		try {
 			credentials = client.getCredentials();
 		}
-		catch (AmazonClientException ace) {
+		catch (SdkException ace) {
 			// the message of the default chain names the options, it contains no secret
 			S3Exception s3e = new S3Exception(ace.getMessage());
 			s3e.initCause(ace);
@@ -1466,7 +1442,7 @@ public class S3 {
 			info = null;
 			error = e;
 		}
-		catch (AmazonClientException ace) {
+		catch (SdkException ace) {
 			// the host can not be reached (unknown host, timeout, ...)
 			info = null;
 			error = new S3Exception(ace.getMessage());
@@ -1540,7 +1516,7 @@ public class S3 {
 			}
 			return list;
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -1548,9 +1524,9 @@ public class S3 {
 		}
 	}
 
-	public List<S3Object> listObjectsRaw(String bucketName) throws S3Exception {
+	public List<ResponseInputStream<GetObjectResponse>> listObjectsRaw(String bucketName) throws S3Exception {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
-		List<S3Object> list = new ArrayList<>();
+		List<ResponseInputStream<GetObjectResponse>> list = new ArrayList<>();
 		try {
 
 			ListObjectsRequest lor = new ListObjectsRequest();
@@ -1563,12 +1539,12 @@ public class S3 {
 			int sum = 0;
 			while (true) {
 				if (objects != null) {
-					List<S3ObjectSummary> summeries = objects.getObjectSummaries();
+					List<S3Object> summeries = objects.getObjectSummaries();
 					if (summeries != null) {
 						sum += summeries.size();
 						// we do it already here to avoid a OOME later on
 						if (sum >= warnThreshold) logThreshold(sum, bucketName);
-						for (S3ObjectSummary summary: summeries) {
+						for (S3Object summary: summeries) {
 							fixBackBlazeBug(summary, bucketName);
 							if (log != null) log.debug("S3", "get [" + bucketName + "/" + summary.getKey() + "]");
 							list.add(client.getObject(bucketName, summary.getKey()));
@@ -1585,7 +1561,7 @@ public class S3 {
 			if (log != null) log.debug("S3", "list objects (" + sum + ") for [" + bucketName + "/" + "]");
 			return list;
 		}
-		catch (AmazonServiceException ase) {
+		catch (AwsServiceException ase) {
 			S3Util.closeS3Objects(list);
 			throw toS3Exception(ase);
 		}
@@ -1644,7 +1620,7 @@ public class S3 {
 
 			return qry;
 		}
-		catch (AmazonServiceException ase) {
+		catch (AwsServiceException ase) {
 			throw toS3Exception(ase);
 		}
 		finally {
@@ -1699,7 +1675,7 @@ public class S3 {
 			if (objects != null && objects.getObjectSummaries() != null) {
 				int row, sum = 0;
 				long remaining = maxResults > 0 ? maxResults : Long.MAX_VALUE;
-				List<S3ObjectSummary> summeries;
+				List<S3Object> summeries;
 				List<String> prefixes;
 				Owner o;
 				while (true) {
@@ -1710,7 +1686,7 @@ public class S3 {
 
 					// objects and common prefixes of a page are returned separately by S3, add them in the order of the keys
 					int io = 0, ip = 0;
-					S3ObjectSummary summary;
+					S3Object summary;
 					while (remaining > 0 && (io < summeries.size() || ip < prefixes.size())) {
 						summary = io < summeries.size() ? summeries.get(io) : null;
 						if (summary != null) fixBackBlazeBug(summary, bucketName);
@@ -1750,7 +1726,7 @@ public class S3 {
 			}
 			return listener == null ? qry : null;
 		}
-		catch (AmazonServiceException ase) {
+		catch (AwsServiceException ase) {
 			throw toS3Exception(ase);
 		}
 		finally {
@@ -1874,12 +1850,12 @@ public class S3 {
 					if (list != null && list.getObjectSummaries() != null) {
 						int sum = 0;
 						while (true) {
-							List<S3ObjectSummary> kids = list.getObjectSummaries();
+							List<S3Object> kids = list.getObjectSummaries();
 							sum += kids.size();
 							if (sum >= warnThreshold) logThreshold(sum, bucketName + "/" + nameFile);
 							StorageObjectWrapper tmp;
 							String name;
-							for (S3ObjectSummary kid: kids) {
+							for (S3Object kid: kids) {
 								fixBackBlazeBug(kid, bucketName);
 								name = kid.getKey();
 
@@ -1918,7 +1894,7 @@ public class S3 {
 			if (listener != null) return null;
 			return improveResult(_list, bucketName, objectName, recursive, listPseudoFolder, onlyChildren, noCache);
 		}
-		catch (AmazonS3Exception ase) {
+		catch (AwsServiceException ase) {
 			throw toS3Exception(ase);
 		}
 	}
@@ -1941,7 +1917,7 @@ public class S3 {
 		return list;
 	}
 
-	private S3ObjectSummary fixBackBlazeBug(S3ObjectSummary kid, String bucketName) {
+	private S3Object fixBackBlazeBug(S3Object kid, String bucketName) {
 		// the method getBucketName does not deliver the bucket name
 		if (kid != null && Util.isEmpty(kid.getBucketName()) && !Util.isEmpty(bucketName)) kid.setBucketName(bucketName);
 		return kid;
@@ -2007,8 +1983,8 @@ public class S3 {
 			cache.existBuckets.put(bucketName, new S3BucketExists(bucketName, now, true));
 			return true;
 		}
-		catch (AmazonServiceException se) {
-			if (se.getErrorCode().equals("NoSuchBucket")) {
+		catch (AwsServiceException se) {
+			if ("NoSuchBucket".equals(errorCode(se))) {
 				cache.existBuckets.put(bucketName, new S3BucketExists(bucketName, now, false));
 				return false;
 			}
@@ -2043,7 +2019,7 @@ public class S3 {
 		return info.exists();
 	}
 
-	public String getContentTypeRaw(String bucketName, String objectName) throws AmazonServiceException, S3Exception {
+	public String getContentTypeRaw(String bucketName, String objectName) throws S3Exception {
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
 		AmazonS3Client client = getAmazonS3(bucketName, null);
@@ -2091,7 +2067,7 @@ public class S3 {
 			catch (Exception e) {
 				if (e instanceof AmazonS3Exception) {
 					AmazonS3Exception ase = (AmazonS3Exception) e;
-					if ("NoSuchBucket".equals(ase.getErrorCode()) || ase.getStatusCode() == 404) return null;
+					if ("NoSuchBucket".equals(errorCode(ase)) || ase.statusCode() == 404) return null;
 				}
 				// LDEV-6680 any other problem (pool timeout, no response, ...) does not mean the object is missing,
 				// so we do not answer "does not exist" and we never cache it as NotExisting
@@ -2108,10 +2084,10 @@ public class S3 {
 			}
 
 			String targetName;
-			S3ObjectSummary stoObj = null;
+			S3Object stoObj = null;
 			int count = 0;
 			// while (true) {
-			for (S3ObjectSummary summary: objects.getObjectSummaries()) {
+			for (S3Object summary: objects.getObjectSummaries()) {
 				fixBackBlazeBug(summary, bucketName);
 				count++;
 				// direct match
@@ -2156,7 +2132,7 @@ public class S3 {
 			}
 			return info;
 		}
-		catch (AmazonServiceException ase) {
+		catch (AwsServiceException ase) {
 			throw toS3Exception(ase);
 		}
 		finally {
@@ -2210,7 +2186,7 @@ public class S3 {
 			}
 
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			if (ignoreMissing && "NoSuchBucket".equals(se.getErrorCode())) return;
 			throw toS3Exception(se);
 		}
@@ -2251,33 +2227,33 @@ public class S3 {
 			try {
 				objects = client.listObjects(bucketName, nameFile);
 			}
-			catch (AmazonServiceException ase) {
-				if (ase.getStatusCode() != 403) throw ase;
+			catch (AwsServiceException ase) {
+				if (ase.statusCode() != 403) throw ase;
 				// not allowed to list the bucket (no s3:ListBucket): the exact key can still be deleted with
 				// s3:DeleteObject only. The "is it a folder / is it empty" checks need the listing, so only the
 				// key itself is deleted.
-				if (log != null) log.debug("S3", "listing [" + bucketName + "/" + nameFile + "] is denied (" + ase.getErrorCode() + "), falling back to a DeleteObject for the exact key");
+				if (log != null) log.debug("S3", "listing [" + bucketName + "/" + nameFile + "] is denied (" + errorCode(ase) + "), falling back to a DeleteObject for the exact key");
 				client.deleteObject(bucketName, objectName);
 				return;
 			}
-			List<KeyVersion> matches = new ArrayList<>();
+			List<ObjectIdentifier> matches = new ArrayList<>();
 			if (objects != null && objects.getObjectSummaries() != null) {
 				int sum = 0;
-				List<S3ObjectSummary> summeries;
+				List<S3Object> summeries;
 				while (true) {
 					summeries = objects.getObjectSummaries();
 					sum += summeries.size();
 					if (sum >= warnThreshold) logThreshold(sum, bucketName + "/" + nameFile);
-					for (S3ObjectSummary summary: summeries) {
+					for (S3Object summary: summeries) {
 						fixBackBlazeBug(summary, bucketName);
 						if (summary.getKey().equals(nameFile)) {
 							matchFile = true;
-							matches.add(new KeyVersion(summary.getKey()));
+							matches.add(new ObjectIdentifier(summary.getKey()));
 						}
 						else if (summary.getKey().startsWith(nameDir)) {
 							if (summary.getKey().length() == nameDir.length()) matchDir = true;
 							else matchKids = true;
-							matches.add(new KeyVersion(summary.getKey()));
+							matches.add(new ObjectIdentifier(summary.getKey()));
 						}
 					}
 					if (objects.isTruncated()) {
@@ -2309,7 +2285,7 @@ public class S3 {
 				finally {
 					// clear cache, for every key, also the ones that failed (we do not know their state)
 					if (matches.size() > DELETE_FLUSH_KEYS_MAX) flushExists(bucketName, false);
-					else for (KeyVersion kv: matches) {
+					else for (ObjectIdentifier kv: matches) {
 						flushExists(bucketName, kv.getKey());
 					}
 					flushExists(bucketName, objectName);
@@ -2321,7 +2297,7 @@ public class S3 {
 			}
 			else if (!ignoreMissing) throw notFound("can't delete file/directory " + bucketName + "/" + objectName + ", file/directory does not exist", bucketName, objectName);
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -2357,12 +2333,12 @@ public class S3 {
 	 * result.getDeleted(). Does not touch the cache.
 	 * 
 	 * @return the number of DeleteObjects requests sent
-	 * @throws AmazonServiceException if a request as a whole fails (for example access denied)
+	 * @throws AwsServiceException if a request as a whole fails (for example access denied)
 	 */
-	private int deleteBatches(AmazonS3Client client, String bucketName, List<KeyVersion> all, S3DeleteResult result) {
+	private int deleteBatches(AmazonS3Client client, String bucketName, List<ObjectIdentifier> all, S3DeleteResult result) {
 		int requests = 0;
 		for (int from = 0; from < all.size(); from += DELETE_BATCH_SIZE) {
-			List<KeyVersion> batch = all.subList(from, Math.min(from + DELETE_BATCH_SIZE, all.size()));
+			List<ObjectIdentifier> batch = all.subList(from, Math.min(from + DELETE_BATCH_SIZE, all.size()));
 			Set<String> failed = new HashSet<>();
 			try {
 				requests++;
@@ -2375,7 +2351,7 @@ public class S3 {
 					// not every server reports the version id, if only one version of the key was requested we know it
 					if (versionId == null) {
 						int matches = 0;
-						for (KeyVersion kv: batch) {
+						for (ObjectIdentifier kv: batch) {
 							if (kv.getKey().equals(key)) {
 								versionId = kv.getVersion();
 								matches++;
@@ -2387,7 +2363,7 @@ public class S3 {
 					result.getErrors().add(new S3DeleteResult.Failure(key, versionId, de.getCode(), de.getMessage()));
 				}
 			}
-			for (KeyVersion kv: batch) {
+			for (ObjectIdentifier kv: batch) {
 				if (!failed.contains(deleteId(kv.getKey(), kv.getVersion()))) result.getDeleted().add(kv);
 			}
 		}
@@ -2406,30 +2382,30 @@ public class S3 {
 	 * @throws S3Exception if the request as a whole fails (for example no such bucket or access
 	 *             denied)
 	 */
-	public S3DeleteResult deleteObjectsRaw(String bucketName, List<KeyVersion> keys) throws S3Exception {
+	public S3DeleteResult deleteObjectsRaw(String bucketName, List<ObjectIdentifier> keys) throws S3Exception {
 		bucketName = improveBucketName(bucketName);
 
 		// normalize and remove duplicates, the order is kept
-		Map<String, KeyVersion> unique = new LinkedHashMap<>();
-		for (KeyVersion kv: keys) {
+		Map<String, ObjectIdentifier> unique = new LinkedHashMap<>();
+		for (ObjectIdentifier kv: keys) {
 			String key = improveObjectName(kv.getKey());
 			if (Util.isEmpty(key, true)) throw new S3Exception("can't delete an object with an empty name");
 			String versionId = Util.isEmpty(kv.getVersion(), true) ? null : kv.getVersion().trim();
-			unique.putIfAbsent(deleteId(key, versionId), new KeyVersion(key, versionId));
+			unique.putIfAbsent(deleteId(key, versionId), new ObjectIdentifier(key, versionId));
 		}
 
 		S3DeleteResult result = new S3DeleteResult();
 		if (unique.isEmpty()) return result;
 
-		List<KeyVersion> all = new ArrayList<>(unique.values());
+		List<ObjectIdentifier> all = new ArrayList<>(unique.values());
 
 		// the directories of the objects that exist, an object that does not exist is no reason to create a directory
 		Set<String> keyNames = new HashSet<>();
-		for (KeyVersion kv: all) {
+		for (ObjectIdentifier kv: all) {
 			keyNames.add(kv.getKey());
 		}
 		Set<String> parents = new LinkedHashSet<>();
-		for (KeyVersion kv: all) {
+		for (ObjectIdentifier kv: all) {
 			String parent = getParent(kv.getKey());
 			if (parent == null || keyNames.contains(parent) || parents.contains(parent)) continue;
 			flushExists(bucketName, parent);
@@ -2441,13 +2417,13 @@ public class S3 {
 			deleteBatches(client, bucketName, all, result);
 			if (log != null) log.debug("S3", "deleted " + result.getDeleted().size() + " of " + all.size() + " objects in bucket [" + bucketName + "]");
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
 			// the cache is cleared for every key, also for the ones that failed, we do not know their state
 			if (all.size() > DELETE_FLUSH_KEYS_MAX) flushExists(bucketName, false);
-			else for (KeyVersion kv: all) {
+			else for (ObjectIdentifier kv: all) {
 				flushExists(bucketName, kv.getKey());
 			}
 			client.release();
@@ -2481,10 +2457,10 @@ public class S3 {
 			if (objects != null && objects.getObjectSummaries() != null) {
 				int sum = 0;
 				while (true) {
-					List<S3ObjectSummary> summeries = objects.getObjectSummaries();
+					List<S3Object> summeries = objects.getObjectSummaries();
 					sum += summeries.size();
 					if (sum >= warnThreshold) logThreshold(sum, bucketName);
-					List<KeyVersion> filtered = toObjectKeyAndVersions(summeries, maxAge);
+					List<ObjectIdentifier> filtered = toObjectKeyAndVersions(summeries, maxAge);
 					if (filtered != null && filtered.size() > 0) {
 						DeleteObjectsRequest dor = new DeleteObjectsRequest(bucketName).withKeys(filtered).withQuiet(false);
 						client.deleteObjects(dor);
@@ -2506,10 +2482,10 @@ public class S3 {
 			try {
 				versions = client.listVersions(new ListVersionsRequest().withBucketName(bucketName));
 			}
-			catch (AmazonServiceException ase) {
+			catch (AwsServiceException ase) {
 				// NoSuchBucket: nothing to delete. NotImplemented: the server (for example older MinIO) can not list versions,
 				// so it has no versions to delete beyond the objects removed above.
-				if (!"NoSuchBucket".equals(ase.getErrorCode()) && !"NotImplemented".equals(ase.getErrorCode()) && ase.getStatusCode() != 501) {
+				if (!"NoSuchBucket".equals(errorCode(ase)) && !"NotImplemented".equals(errorCode(ase)) && ase.statusCode() != 501) {
 					throw ase;
 				}
 			}
@@ -2537,7 +2513,7 @@ public class S3 {
 
 			flushExists(bucketName, false);
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -2610,24 +2586,24 @@ public class S3 {
 				copy(trgClient, cor, acl, opts);
 				if (log != null) log.debug("S3", "copy object from [" + srcBucketName + "/" + srcObjectName + " to " + trgBucketName + "/" + trgObjectName + "]");
 			}
-			catch (AmazonServiceException se) {
+			catch (AwsServiceException se) {
 				// could be an Pseudo folder
-				if (se.getErrorCode().equals("NoSuchKey")) {
+				if ("NoSuchKey".equals(errorCode(se))) {
 					S3Info src = getRaw(srcBucketName, srcObjectName);
 					if (src != null && src.isVirtual()) {
 						throw new S3Exception("Cannot copy virtual folder", se);
 					}
 					throw toS3Exception(se);
 				}
-				else if (se.getErrorCode().equals("NoSuchBucket") && !srcClient.doesBucketExistV2(trgBucketName)) {
+				else if ("NoSuchBucket".equals(errorCode(se)) && !srcClient.doesBucketExistV2(trgBucketName)) {
 					boolean customACL = true;
 
 					if (acl == null) {
 						try {
 							acl = srcClient.getBucketAcl(srcBucketName);
 						}
-						catch (AmazonServiceException ase) {
-							if ("AccessDenied".equals(ase.getErrorCode())) {
+						catch (AwsServiceException ase) {
+							if ("AccessDenied".equals(errorCode(ase))) {
 								// do nothing
 							}
 							else throw ase;
@@ -2648,7 +2624,7 @@ public class S3 {
 							clientTarget.createBucket(cbr);
 							if (log != null) log.debug("S3", "create bucket [" + trgBucketName + "]");
 						}
-						catch (AmazonS3Exception e) {
+						catch (AwsServiceException e) {
 							if (customACL) throw e;
 							cbr = new CreateBucketRequest(trgBucketName);
 							clientTarget.createBucket(cbr);
@@ -2668,7 +2644,7 @@ public class S3 {
 				}
 			}
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw copyFailed("could not copy [" + srcBucketName + "/" + srcObjectName + "] to [" + trgBucketName + "/" + trgObjectName + "]  ", se);
 		}
 		finally {
@@ -2719,7 +2695,7 @@ public class S3 {
 	private void copy(AmazonS3Client trgClient, CopyObjectRequest cor, Object acl, ObjectOptions opts) throws S3Exception {
 		long threshold = multipartCopyThreshold();
 		if (threshold < SINGLE_COPY_LIMIT) {
-			ObjectMetadata md = sourceMetadata(cor);
+			HeadObjectResponse md = sourceMetadata(cor);
 			if (md.getContentLength() > threshold) {
 				multipartCopy(trgClient, cor, acl, opts, md);
 				return;
@@ -2728,20 +2704,20 @@ public class S3 {
 		try {
 			trgClient.copyObject(cor);
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			if (!isCopySourceTooLarge(se)) throw se;
 			multipartCopy(trgClient, cor, acl, opts, sourceMetadata(cor));
 		}
 	}
 
-	private static boolean isCopySourceTooLarge(AmazonServiceException se) {
+	private static boolean isCopySourceTooLarge(AwsServiceException se) {
 		if (!"InvalidRequest".equals(se.getErrorCode())) return false;
 		String msg = se.getErrorMessage();
 		return msg != null && msg.toLowerCase().contains("larger than the maximum allowable size");
 	}
 
 	/** the metadata of the source of a copy (with the version of the copy), from the client of the source */
-	private ObjectMetadata sourceMetadata(CopyObjectRequest cor) throws S3Exception {
+	private HeadObjectResponse sourceMetadata(CopyObjectRequest cor) throws S3Exception {
 		AmazonS3Client client = getAmazonS3(cor.getSourceBucketName(), null);
 		try {
 			return client.getObjectMetadata(new GetObjectMetadataRequest(cor.getSourceBucketName(), cor.getSourceKey(), cor.getSourceVersionId()));
@@ -2759,7 +2735,7 @@ public class S3 {
 	 *
 	 * @param srcMd metadata of the source (size, ETag, metadata)
 	 */
-	private void multipartCopy(AmazonS3Client trgClient, CopyObjectRequest cor, Object acl, ObjectOptions opts, ObjectMetadata srcMd) throws S3Exception {
+	private void multipartCopy(AmazonS3Client trgClient, CopyObjectRequest cor, Object acl, ObjectOptions opts, HeadObjectResponse srcMd) throws S3Exception {
 		String srcBucket = cor.getSourceBucketName();
 		String srcKey = cor.getSourceKey();
 		String trgBucket = cor.getDestinationBucketName();
@@ -2768,10 +2744,10 @@ public class S3 {
 
 		// UploadPartCopy does not take the metadata over, the target gets the metadata of the source,
 		// or the new metadata merged into it (same as a single copy)
-		ObjectMetadata md = cor.getNewObjectMetadata() != null ? cor.getNewObjectMetadata() : new ObjectOptions().mergeInto(srcMd);
+		HeadObjectResponse md = cor.getNewObjectMetadata() != null ? cor.getNewObjectMetadata() : new ObjectOptions().mergeInto(srcMd);
 		InitiateMultipartUploadRequest imur = new InitiateMultipartUploadRequest(trgBucket, trgKey, md);
-		if (acl instanceof CannedAccessControlList) imur.setCannedACL((CannedAccessControlList) acl);
-		else if (acl instanceof AccessControlList) imur.setAccessControlList((AccessControlList) acl);
+		if (acl instanceof String) imur.setCannedACL((String) acl);
+		else if (acl instanceof AccessControlPolicy) imur.setAccessControlList((AccessControlPolicy) acl);
 		if (opts != null) opts.applyTo(imur);
 
 		long partSize = multipartCopyPartSize();
@@ -2786,7 +2762,7 @@ public class S3 {
 		String uploadId = trgClient.initiateMultipartUpload(imur).getUploadId();
 		boolean completed = false;
 		try {
-			List<PartETag> etags = new ArrayList<PartETag>();
+			List<CompletedPart> etags = new ArrayList<CompletedPart>();
 			int partNumber = 1;
 			for (long first = 0; first < size || (size == 0 && partNumber == 1); first += partSize, partNumber++) {
 				if (partNumber == failPart) throw new S3Exception("multipart copy failed at part [" + partNumber + "] (test)");
@@ -2843,7 +2819,7 @@ public class S3 {
 	/**
 	 * starts a multipart upload, a missing bucket is not created
 	 *
-	 * @param acl a CannedAccessControlList or an AccessControlList, can be null
+	 * @param acl a String or an AccessControlPolicy, can be null
 	 * @param region region of the call (bucket mapping), can be null
 	 * @param opts metadata, headers, storage class, can be null
 	 * @return the upload id
@@ -2852,11 +2828,11 @@ public class S3 {
 		bucketName = toRemoteBucket(bucketName, region);
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName, false);
-		ObjectMetadata md = new ObjectMetadata();
+		HeadObjectResponse md = new HeadObjectResponse();
 		if (opts != null) opts.applyTo(md);
 		InitiateMultipartUploadRequest imur = new InitiateMultipartUploadRequest(bucketName, objectName, md);
-		if (acl instanceof CannedAccessControlList) imur.setCannedACL((CannedAccessControlList) acl);
-		else if (acl instanceof AccessControlList) imur.setAccessControlList((AccessControlList) acl);
+		if (acl instanceof String) imur.setCannedACL((String) acl);
+		else if (acl instanceof AccessControlPolicy) imur.setAccessControlList((AccessControlPolicy) acl);
 		if (opts != null) opts.applyTo(imur);
 		AmazonS3Client client = getAmazonS3(bucketName, region);
 		try {
@@ -2865,7 +2841,7 @@ public class S3 {
 			if (log != null) log.debug("S3", "create multipart upload for [" + bucketName + "/" + objectName + "]");
 			return uploadId;
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -2878,16 +2854,16 @@ public class S3 {
 	 *
 	 * @param parts the parts, sorted by the part number
 	 */
-	public CompleteMultipartUploadResult completeMultipartUpload(String bucketName, String objectName, String uploadId, List<PartETag> parts) throws S3Exception {
+	public CompleteMultipartUploadResponse completeMultipartUpload(String bucketName, String objectName, String uploadId, List<CompletedPart> parts) throws S3Exception {
 		bucketName = improveBucketName(rb(bucketName));
 		objectName = improveObjectName(objectName, false);
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
-			CompleteMultipartUploadResult res = client.completeMultipartUpload(new CompleteMultipartUploadRequest(bucketName, objectName, uploadId, parts));
+			CompleteMultipartUploadResponse res = client.completeMultipartUpload(new CompleteMultipartUploadRequest(bucketName, objectName, uploadId, parts));
 			if (log != null) log.debug("S3", "complete multipart upload (" + parts.size() + " parts) for [" + bucketName + "/" + objectName + "]");
 			return res;
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -2908,7 +2884,7 @@ public class S3 {
 		try {
 			client.abortMultipartUpload(new AbortMultipartUploadRequest(bucketName, objectName, uploadId));
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			if (ignoreMissing && "NoSuchUpload".equals(se.getErrorCode())) return;
 			throw toS3Exception(se);
 		}
@@ -2954,7 +2930,7 @@ public class S3 {
 				req.setUploadIdMarker(listing.getNextUploadIdMarker());
 			}
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -2994,7 +2970,7 @@ public class S3 {
 				req.setPartNumberMarker(listing.getNextPartNumberMarker());
 			}
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -3030,7 +3006,7 @@ public class S3 {
 	 * @param srcObjectName source object name to copy
 	 * @param trgBucketName target bucket name to copy
 	 * @param trgObjectName target object name to copy
-	 * @param acl Access Control list, a CannedAccessControlList or an AccessControlList (can be null)
+	 * @param acl Access Control list, a String or an AccessControlPolicy (can be null)
 	 * @param targetRegion region of the target bucket (only necessary if it differs from source and
 	 *            does not exist yet)
 	 * @throws S3Exception
@@ -3094,7 +3070,7 @@ public class S3 {
 			}
 			if (log != null) log.debug("S3", "copy directory (" + keys.size() + " objects) from [" + srcBucketName + "/" + srcDir + "] to [" + trgBucketName + "/" + trgDir + "]");
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw copyFailed("could not copy [" + srcBucketName + "/" + src + "] to [" + trgBucketName + "/" + trg + "]  ", se);
 		}
 		finally {
@@ -3127,9 +3103,9 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(srcBucketName, null);
 		try {
 			for (int from = 0; from < keys.size(); from += DELETE_BATCH_SIZE) {
-				List<KeyVersion> batch = new ArrayList<>();
+				List<ObjectIdentifier> batch = new ArrayList<>();
 				for (String key: keys.subList(from, Math.min(from + DELETE_BATCH_SIZE, keys.size()))) {
-					batch.add(new KeyVersion(key));
+					batch.add(new ObjectIdentifier(key));
 				}
 				client.deleteObjects(new DeleteObjectsRequest(srcBucketName).withKeys(batch).withQuiet(true));
 			}
@@ -3138,7 +3114,7 @@ public class S3 {
 			// the parent was maybe only a pseudo directory, so we make sure it still exists
 			createParentDirectory(srcBucketName, srcDir, true);
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -3157,7 +3133,7 @@ public class S3 {
 			ObjectListing objects = client.listObjects(bucketName, dirName);
 			while (objects != null) {
 				if (objects.getObjectSummaries() != null) {
-					for (S3ObjectSummary summary: objects.getObjectSummaries()) {
+					for (S3Object summary: objects.getObjectSummaries()) {
 						if (summary.getKey().startsWith(dirName)) keys.add(summary.getKey());
 					}
 					if (keys.size() >= warnThreshold) logThreshold(keys.size(), bucketName + "/" + dirName);
@@ -3167,7 +3143,7 @@ public class S3 {
 			}
 			if (log != null) log.debug("S3", "list objects (" + keys.size() + ") for [" + bucketName + "/" + dirName + "]");
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 		finally {
@@ -3268,7 +3244,7 @@ public class S3 {
 			}
 		}
 		else {
-			ObjectMetadata md = new ObjectMetadata();
+			HeadObjectResponse md = new HeadObjectResponse();
 			if (ct != null) md.setContentType(ct);
 			if (opts != null) opts.applyTo(md);
 			md.setLastModified(new Date());
@@ -3287,8 +3263,8 @@ public class S3 {
 					client.putObject(por);
 					flushExists(bucketName, objectName);
 				}
-				catch (AmazonServiceException ase) {
-					if (ase.getErrorCode().equals("EntityTooLarge")) {
+				catch (AwsServiceException ase) {
+					if ("EntityTooLarge".equals(errorCode(ase))) {
 						S3Exception s3e = toS3Exception(ase);
 						if (s3e.getProposedSize() != 0 && s3e.getProposedSize() < maxSize) {
 							maxSize = s3e.getProposedSize();
@@ -3297,7 +3273,7 @@ public class S3 {
 						}
 						throw s3e;
 					}
-					if (ase.getErrorCode().equals("NoSuchBucket")) {
+					if ("NoSuchBucket".equals(errorCode(ase))) {
 						createDirectoryRaw(bucketName, acl, region);
 						writeRaw(bucketName, objectName, data, mimeType, charset, acl, region, opts);
 						return;
@@ -3305,7 +3281,7 @@ public class S3 {
 					else throw toS3Exception(ase);
 				}
 			}
-			catch (AmazonServiceException se) {
+			catch (AwsServiceException se) {
 				throw toS3Exception(se);
 			}
 			finally {
@@ -3356,7 +3332,7 @@ public class S3 {
 			}
 		}
 		else {
-			ObjectMetadata md = new ObjectMetadata();
+			HeadObjectResponse md = new HeadObjectResponse();
 			ByteArrayInputStream bis = new ByteArrayInputStream(data);
 			bis.mark(READ_LIMIT);
 			PutObjectRequest por = new PutObjectRequest(bucketName, objectName, bis, md);
@@ -3374,8 +3350,8 @@ public class S3 {
 					client.putObject(por);
 					flushExists(bucketName, objectName);
 				}
-				catch (AmazonServiceException ase) {
-					if (ase.getErrorCode().equals("NoSuchBucket")) {
+				catch (AwsServiceException ase) {
+					if ("NoSuchBucket".equals(errorCode(ase))) {
 						createDirectoryRaw(bucketName, acl, region);
 						client.putObject(por);
 						flushExists(bucketName, objectName);
@@ -3384,7 +3360,7 @@ public class S3 {
 				}
 
 			}
-			catch (AmazonServiceException se) {
+			catch (AwsServiceException se) {
 				throw toS3Exception(se);
 			}
 			finally {
@@ -3408,7 +3384,7 @@ public class S3 {
 		objectName = improveObjectName(objectName, false);
 		if (log != null) log.debug("S3", "write file [" + file + "] to [" + bucketName + "/" + objectName + "]");
 		String ct = CFMLEngineFactory.getInstance().getResourceUtil().getMimeType(max1000(file), null);
-		ObjectMetadata md = new ObjectMetadata();
+		HeadObjectResponse md = new HeadObjectResponse();
 		md.setContentLength(file.length());
 		md.setContentType(ct);
 		if (opts != null) opts.applyTo(md);
@@ -3424,7 +3400,7 @@ public class S3 {
 				// Create a list of ETag objects. You retrieve ETags for each object part uploaded,
 				// then, after each individual part has been uploaded, pass the list of ETags to
 				// the request to complete the upload.
-				List<PartETag> partETags = new ArrayList<PartETag>();
+				List<CompletedPart> partETags = new ArrayList<CompletedPart>();
 
 				long contentLength = file.length();
 				long partSize = 100 * 1024 * 1024; // Set part size to 100 MB.
@@ -3460,8 +3436,8 @@ public class S3 {
 				}
 
 			}
-			catch (AmazonServiceException ase) {
-				if (ase.getErrorCode().equals("NoSuchBucket")) {
+			catch (AwsServiceException ase) {
+				if ("NoSuchBucket".equals(errorCode(ase))) {
 					createDirectoryRaw(bucketName, acl, region);
 					writeRaw(bucketName, objectName, file, acl, region, opts);
 					return;
@@ -3488,12 +3464,12 @@ public class S3 {
 				flushExists(bucketName, objectName);
 			}
 
-			catch (AmazonServiceException ase) {
+			catch (AwsServiceException ase) {
 				// Error Code: EntityTooLarge
 
 				// Your proposed upload exceeds the maximum allowed
 				// size;error-code:EntityTooLarge;ProposedSize:5800000000;MaxSizeAllowed:5368709120
-				if (ase.getErrorCode().equals("EntityTooLarge")) {
+				if ("EntityTooLarge".equals(errorCode(ase))) {
 					S3Exception s3e = toS3Exception(ase);
 					if (s3e.getProposedSize() != 0 && s3e.getProposedSize() < maxSize) {
 						maxSize = s3e.getProposedSize();
@@ -3502,7 +3478,7 @@ public class S3 {
 					}
 					throw s3e;
 				}
-				if (ase.getErrorCode().equals("NoSuchBucket")) {
+				if ("NoSuchBucket".equals(errorCode(ase))) {
 					createDirectoryRaw(bucketName, acl, region);
 					writeRaw(bucketName, objectName, file, acl, region, opts);
 					return;
@@ -3556,7 +3532,7 @@ public class S3 {
 			}
 			else {
 				InputStream is = null;
-				ObjectMetadata md = new ObjectMetadata();
+				HeadObjectResponse md = new HeadObjectResponse();
 				md.setLastModified(new Date());
 				md.setContentLength(res.length());
 				md.setContentType(ct);
@@ -3573,8 +3549,8 @@ public class S3 {
 					client.putObject(por);
 					flushExists(bucketName, objectName);
 				}
-				catch (AmazonServiceException ase) {
-					if (ase.getErrorCode().equals("EntityTooLarge")) {
+				catch (AwsServiceException ase) {
+					if ("EntityTooLarge".equals(errorCode(ase))) {
 						S3Exception s3e = toS3Exception(ase);
 						if (s3e.getProposedSize() != 0 && s3e.getProposedSize() < maxSize) {
 							maxSize = s3e.getProposedSize();
@@ -3583,7 +3559,7 @@ public class S3 {
 						}
 						throw s3e;
 					}
-					if (ase.getErrorCode().equals("NoSuchBucket")) {
+					if ("NoSuchBucket".equals(errorCode(ase))) {
 						createDirectoryRaw(bucketName, acl, region);
 						writeRaw(bucketName, objectName, res, acl, region, opts);
 						return;
@@ -3597,7 +3573,7 @@ public class S3 {
 			}
 
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			throw toS3Exception(se);
 		}
 	}
@@ -3628,7 +3604,7 @@ public class S3 {
 			if (objectName != null) {
 				sct.setEL("objectName", objectName);
 
-				ObjectMetadata md = client.getObjectMetadata(bucketName, objectName);
+				HeadObjectResponse md = client.getObjectMetadata(bucketName, objectName);
 				if (log != null) log.debug("S3", "get meta data [" + bucketName + "/" + objectName + "]");
 
 				Map<String, Object> rmd = md.getRawMetadata();
@@ -3666,7 +3642,7 @@ public class S3 {
 			try {
 				return getMetaDataStructRaw(bucketName, objectName);
 			}
-			catch (AmazonServiceException ase) {
+			catch (AwsServiceException ase) {
 				throw toS3Exception(ase);
 			}
 		}
@@ -3691,12 +3667,12 @@ public class S3 {
 		else if (!Util.isEmpty(defaultRegion, true)) region = defaultRegion;
 
 		AmazonS3Client client = getAmazonS3(bucketName, region);
-		ObjectMetadata omd;
+		HeadObjectResponse omd;
 		try {
 			if (log != null) log.debug("S3", "head [" + bucketName + "/" + objectName + "] for meta data (without acl)");
 			omd = client.getObjectMetadata(bucketName, objectName);
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			S3Exception e = toS3Exception(se);
 			e.setLocation(bucketName, objectName);
 			throw e;
@@ -3721,7 +3697,7 @@ public class S3 {
 		return data;
 	}
 
-	public ObjectMetadata getObjectMetadataRaw(String bucketName, String objectName) throws S3Exception {
+	public HeadObjectResponse getObjectMetadataRaw(String bucketName, String objectName) throws S3Exception {
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
 		AmazonS3Client client = getAmazonS3(bucketName, null);
@@ -3749,7 +3725,7 @@ public class S3 {
 
 				S3Info info = getRaw(bucketName, objectName);
 				if (info == null || info.isVirtual()) throw new S3Exception("there is no object [" + objectName + "] in bucket [" + bucketName + "]");
-				S3ObjectSummary so = ((StorageObjectWrapper) info).getStorageObject();
+				S3Object so = ((StorageObjectWrapper) info).getStorageObject();
 				fixBackBlazeBug(so, bucketName);
 				so.setLastModified(new Date(time));
 			}
@@ -3807,17 +3783,17 @@ public class S3 {
 
 			// the current metadata, a folder can be stored with or without the trailing slash
 			String on = objectName;
-			ObjectMetadata current;
+			HeadObjectResponse current;
 			try {
 				current = client.getObjectMetadata(bucketName, on);
 			}
-			catch (AmazonServiceException se) {
+			catch (AwsServiceException se) {
 				if (!isNotFound(se)) throw toS3Exception(se);
 				on = oppositeObjectName(objectName);
 				try {
 					current = client.getObjectMetadata(bucketName, on);
 				}
-				catch (AmazonServiceException ise) {
+				catch (AwsServiceException ise) {
 					if (isNotFound(ise)) {
 						S3Info src = getRaw(bucketName, objectName);
 						if (src != null && src.isVirtual()) throw new S3Exception("Cannot set meta data to a virtual folder", se);
@@ -3826,7 +3802,7 @@ public class S3 {
 				}
 			}
 
-			ObjectMetadata newMetadata = new ObjectMetadata();
+			HeadObjectResponse newMetadata = new HeadObjectResponse();
 			keepSystemMetaData(current, newMetadata);
 			if (merge && current.getUserMetadata() != null) {
 				for (Entry<String, String> ue: current.getUserMetadata().entrySet()) {
@@ -3857,12 +3833,12 @@ public class S3 {
 				PutObjectRequest por = new PutObjectRequest(bucketName, on, new ByteArrayInputStream(new byte[0]), newMetadata);
 				if (!Util.isEmpty(storageClass)) por.setStorageClass(storageClass);
 				if (!Util.isEmpty(kmsKeyId)) por.setSSEAwsKeyManagementParams(new SSEAwsKeyManagementParams(kmsKeyId));
-				if (acl instanceof CannedAccessControlList) por.setCannedAcl((CannedAccessControlList) acl);
-				else if (acl instanceof AccessControlList) por.setAccessControlList((AccessControlList) acl);
+				if (acl instanceof String) por.setCannedAcl((String) acl);
+				else if (acl instanceof AccessControlPolicy) por.setAccessControlList((AccessControlPolicy) acl);
 				try {
 					client.putObject(por);
 				}
-				catch (AmazonServiceException se) {
+				catch (AwsServiceException se) {
 					throw toS3Exception(se);
 				}
 			}
@@ -3870,12 +3846,12 @@ public class S3 {
 				CopyObjectRequest request = new CopyObjectRequest(bucketName, on, bucketName, on).withNewObjectMetadata(newMetadata);
 				if (!Util.isEmpty(storageClass)) request.setStorageClass(storageClass);
 				if (!Util.isEmpty(kmsKeyId)) request.setSSEAwsKeyManagementParams(new SSEAwsKeyManagementParams(kmsKeyId));
-				if (acl instanceof CannedAccessControlList) request.setCannedAccessControlList((CannedAccessControlList) acl);
-				else if (acl instanceof AccessControlList) request.setAccessControlList((AccessControlList) acl);
+				if (acl instanceof String) request.setCannedAccessControlList((String) acl);
+				else if (acl instanceof AccessControlPolicy) request.setAccessControlList((AccessControlPolicy) acl);
 				try {
 					client.copyObject(request);
 				}
-				catch (AmazonServiceException se) {
+				catch (AwsServiceException se) {
 					throw toS3Exception(se);
 				}
 			}
@@ -3886,13 +3862,13 @@ public class S3 {
 		}
 	}
 
-	private static boolean isNotFound(AmazonServiceException ase) {
+	private static boolean isNotFound(AwsServiceException ase) {
 		// a HEAD request has no body, so the error code is the status text and not "NoSuchKey"
-		return ase.getStatusCode() == 404 || "NoSuchKey".equals(ase.getErrorCode());
+		return ase.statusCode() == 404 || "NoSuchKey".equals(errorCode(ase));
 	}
 
 	/** copies the headers a REPLACE copy would reset from the current object */
-	private void keepSystemMetaData(ObjectMetadata from, ObjectMetadata to) {
+	private void keepSystemMetaData(HeadObjectResponse from, HeadObjectResponse to) {
 		if (from.getContentType() != null) to.setContentType(from.getContentType());
 		if (from.getContentDisposition() != null) to.setContentDisposition(from.getContentDisposition());
 		if (from.getContentEncoding() != null) to.setContentEncoding(from.getContentEncoding());
@@ -3915,14 +3891,14 @@ public class S3 {
 	 *         be read
 	 */
 	private Object aclToKeep(AmazonS3Client client, String bucketName, String objectName) {
-		AccessControlList acl;
+		AccessControlPolicy acl;
 		try {
 			acl = client.getObjectAcl(bucketName, objectName);
 		}
-		catch (AmazonServiceException ase) {
+		catch (AwsServiceException ase) {
 			// servers without ACL support, or a user that is not allowed to read the ACL: the copy then
 			// behaves like before and the object gets the default ACL
-			if (ase.getStatusCode() == 501 || ase.getStatusCode() == 403) {
+			if (ase.statusCode() == 501 || ase.statusCode() == 403) {
 				if (log != null) log.warn("S3", "could not read the ACL of [" + bucketName + "/" + objectName + "], the ACL is not kept: " + ase.getMessage());
 				return null;
 			}
@@ -3942,9 +3918,9 @@ public class S3 {
 			else other = true;
 		}
 		if (!other && !allRead && !allWrite && !authRead) return null; // default ACL
-		if (!other && allRead && allWrite && !authRead) return CannedAccessControlList.PublicReadWrite;
-		else if (!other && allRead && !allWrite && !authRead) return CannedAccessControlList.PublicRead;
-		else if (!other && authRead && !allRead && !allWrite) return CannedAccessControlList.AuthenticatedRead;
+		if (!other && allRead && allWrite && !authRead) return String.PublicReadWrite;
+		else if (!other && allRead && !allWrite && !authRead) return String.PublicRead;
+		else if (!other && authRead && !allRead && !allWrite) return String.AuthenticatedRead;
 		return acl;
 	}
 
@@ -4016,7 +3992,7 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
-		AccessControlList acl = getACL(client, bucketName, objectName, false);
+		AccessControlPolicy acl = getACL(client, bucketName, objectName, false);
 		acl.grantAllPermissions(AccessControlListUtil.toGrantAndPermissions(objACL));
 
 		try {
@@ -4029,14 +4005,14 @@ public class S3 {
 				if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 			}
 		}
-		catch (AmazonServiceException se) {
-			if (!Util.isEmpty(objectName, true) && se.getErrorCode().equals("NoSuchKey")) {
+		catch (AwsServiceException se) {
+			if (!Util.isEmpty(objectName, true) && "NoSuchKey".equals(errorCode(se))) {
 				try {
 					client.setObjectAcl(bucketName, oppositeObjectName(objectName), acl);
 					if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 					return;
 				}
-				catch (AmazonServiceException ise) {
+				catch (AwsServiceException ise) {
 					S3Info src = getRaw(bucketName, objectName);
 					if (src.isVirtual()) {
 						throw new S3Exception("Cannot set Access Control List to a virtual folder", se);
@@ -4062,32 +4038,32 @@ public class S3 {
 		}
 
 		Object newACL = AccessControlListUtil.toAccessControlList(objACL);
-		AccessControlList oldACL = getACL(client, bucketName, objectName, true);
+		AccessControlPolicy oldACL = getACL(client, bucketName, objectName, true);
 		Owner aclOwner = oldACL != null ? oldACL.getOwner() : client.getS3AccountOwner();
-		if (newACL instanceof AccessControlList) ((AccessControlList) newACL).setOwner(aclOwner);
+		if (newACL instanceof AccessControlPolicy) ((AccessControlPolicy) newACL).setOwner(aclOwner);
 
 		try {
 			if (!Util.isEmpty(objectName)) {
-				if (newACL instanceof AccessControlList) client.setObjectAcl(bucketName, objectName, (AccessControlList) newACL);
-				else client.setObjectAcl(bucketName, objectName, (CannedAccessControlList) newACL);
+				if (newACL instanceof AccessControlPolicy) client.setObjectAcl(bucketName, objectName, (AccessControlPolicy) newACL);
+				else client.setObjectAcl(bucketName, objectName, (String) newACL);
 				if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 			}
 			else {
-				if (newACL instanceof AccessControlList) client.setBucketAcl(bucketName, (AccessControlList) newACL);
-				else client.setBucketAcl(bucketName, (CannedAccessControlList) newACL);
+				if (newACL instanceof AccessControlPolicy) client.setBucketAcl(bucketName, (AccessControlPolicy) newACL);
+				else client.setBucketAcl(bucketName, (String) newACL);
 				if (log != null) log.debug("S3", "added ACL to [" + bucketName + "]");
 			}
 
 		}
-		catch (AmazonServiceException se) {
-			if (se.getErrorCode().equals("NoSuchKey")) { // we know at this point objectname is not empty, so we do not have to check that
+		catch (AwsServiceException se) {
+			if ("NoSuchKey".equals(errorCode(se))) { // we know at this point objectname is not empty, so we do not have to check that
 				try {
-					if (newACL instanceof AccessControlList) client.setObjectAcl(bucketName, oppositeObjectName(objectName), (AccessControlList) newACL);
-					else client.setObjectAcl(bucketName, oppositeObjectName(objectName), (CannedAccessControlList) newACL);
+					if (newACL instanceof AccessControlPolicy) client.setObjectAcl(bucketName, oppositeObjectName(objectName), (AccessControlPolicy) newACL);
+					else client.setObjectAcl(bucketName, oppositeObjectName(objectName), (String) newACL);
 					if (log != null) log.debug("S3", "added ACL to [" + bucketName + "/" + objectName + "]");
 					return;
 				}
-				catch (AmazonServiceException ise) {
+				catch (AwsServiceException ise) {
 					S3Info src = getRaw(bucketName, objectName);
 					if (src.isVirtual()) {
 						throw new S3Exception("Cannot set Access Control List to a virtual folder", se);
@@ -4105,16 +4081,16 @@ public class S3 {
 	}
 
 	public Array getAccessControlListRaw(String bucketName, String objectName) throws S3Exception {
-		AccessControlList acl = getACL(null, bucketName, objectName, false);
+		AccessControlPolicy acl = getACL(null, bucketName, objectName, false);
 		if (log != null) log.debug("S3", "get ACL for [" + bucketName + "/" + objectName + "]");
 		return AccessControlListUtil.toArray(acl.getGrantsAsList());
 	}
 
-	private AccessControlList getACL(AmazonS3Client client, String bucketName, String objectName, boolean returnNullWhenAccessDenied) throws S3Exception {
+	private AccessControlPolicy getACL(AmazonS3Client client, String bucketName, String objectName, boolean returnNullWhenAccessDenied) throws S3Exception {
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
 		String key = toKey(bucketName, objectName);
-		ValidUntilElement<AccessControlList> vuacl = cache.accessControlLists.get(key);
+		ValidUntilElement<AccessControlPolicy> vuacl = cache.accessControlLists.get(key);
 		if (vuacl != null && isFresh(vuacl.cachedAt)) return vuacl.element;
 		boolean externalClient = true;
 		if (client == null) {
@@ -4126,7 +4102,7 @@ public class S3 {
 			if (Util.isEmpty(objectName)) return client.getBucketAcl(bucketName);
 			return client.getObjectAcl(bucketName, objectName);
 		}
-		catch (AmazonServiceException se) {
+		catch (AwsServiceException se) {
 			if (returnNullWhenAccessDenied && "AccessDenied".equals(se.getErrorCode())) {
 				return null;
 			}
@@ -4134,8 +4110,8 @@ public class S3 {
 				try {
 					return client.getObjectAcl(bucketName, oppositeObjectName(objectName));
 				}
-				catch (AmazonServiceException ise) {
-					if (returnNullWhenAccessDenied && "AccessDenied".equals(ise.getErrorCode())) {
+				catch (AwsServiceException ise) {
+					if (returnNullWhenAccessDenied && "AccessDenied".equals(errorCode(ise))) {
 						return null;
 					}
 					throw toS3Exception(ise);
@@ -4192,8 +4168,8 @@ public class S3 {
 				r = RegionFactory.getInstance(client.getBucketLocation(bucketName));
 				cache.bucketRegions.put(bucketName, r);
 			}
-			catch (AmazonServiceException ase) {
-				if (ase.getErrorCode().equals("NoSuchBucket")) {
+			catch (AwsServiceException ase) {
+				if ("NoSuchBucket".equals(errorCode(ase))) {
 					return null;
 				}
 				if (log != null) log.error("s3", "failed to load region", ase);
@@ -4244,7 +4220,7 @@ public class S3 {
 	 */
 	public static final String CANNED_ACL_LIST = "private, public-read, public-read-write, authenticated-read, aws-exec-read, bucket-owner-read, bucket-owner-full-control, log-delivery-write";
 
-	public static CannedAccessControlList toACL(String acl, CannedAccessControlList defaultValue) {
+	public static String toACL(String acl, String defaultValue) {
 		if (acl == null) return defaultValue;
 
 		// case insensitive, "-", " ", "_" or no separator between the words
@@ -4257,33 +4233,33 @@ public class S3 {
 		}
 		switch (sb.toString().trim()) {
 		case "private":
-			return CannedAccessControlList.Private;
+			return String.Private;
 		case "publicread":
-			return CannedAccessControlList.PublicRead;
+			return String.PublicRead;
 		case "publicreadwrite":
-			return CannedAccessControlList.PublicReadWrite;
+			return String.PublicReadWrite;
 		case "authenticatedread":
 		case "authenticateread":
-			return CannedAccessControlList.AuthenticatedRead;
+			return String.AuthenticatedRead;
 		case "awsexecread":
-			return CannedAccessControlList.AwsExecRead;
+			return String.AwsExecRead;
 		case "bucketownerread":
-			return CannedAccessControlList.BucketOwnerRead;
+			return String.BucketOwnerRead;
 		case "bucketownerfullcontrol":
-			return CannedAccessControlList.BucketOwnerFullControl;
+			return String.BucketOwnerFullControl;
 		case "logdeliverywrite":
-			return CannedAccessControlList.LogDeliveryWrite;
+			return String.LogDeliveryWrite;
 		}
 		return defaultValue;
 	}
 
-	public static CannedAccessControlList toACL(String acl) throws S3Exception {
-		CannedAccessControlList cacl = toACL(acl, null);
+	public static String toACL(String acl) throws S3Exception {
+		String cacl = toACL(acl, null);
 		if (cacl != null) return cacl;
 		throw new S3Exception("cannot convert [" + acl + "] to a valid access control list, valid values are [" + CANNED_ACL_LIST + "]");
 	}
 
-	public static CannedAccessControlList toACL(Properties prop, CannedAccessControlList defaultValue) {
+	public static String toACL(Properties prop, String defaultValue) {
 		try {
 			Method m = prop.getClass().getMethod("getACL", new Class[0]);
 			String str = CFMLEngineFactory.getInstance().getCastUtil().toString(m.invoke(prop, new Object[0]), null);
@@ -4294,46 +4270,46 @@ public class S3 {
 		return defaultValue;
 	}
 
-	private List<KeyVersion> toObjectKeyAndVersions(List<S3ObjectSummary> summeries) {
-		List<KeyVersion> trg = new ArrayList<>();
-		for (S3ObjectSummary s: summeries) {
-			trg.add(new KeyVersion(s.getKey()));
+	private List<ObjectIdentifier> toObjectKeyAndVersions(List<S3Object> summeries) {
+		List<ObjectIdentifier> trg = new ArrayList<>();
+		for (S3Object s: summeries) {
+			trg.add(new ObjectIdentifier(s.getKey()));
 		}
 		return trg;
 	}
 
-	private List<KeyVersion> toObjectKeyAndVersions(List<S3ObjectSummary> summeries, long maxAge) {
+	private List<ObjectIdentifier> toObjectKeyAndVersions(List<S3Object> summeries, long maxAge) {
 
 		if (maxAge <= 0) return toObjectKeyAndVersions(summeries);
-		List<KeyVersion> trg = new ArrayList<>();
+		List<ObjectIdentifier> trg = new ArrayList<>();
 		long now = System.currentTimeMillis();
-		for (S3ObjectSummary s: summeries) {
-			if (now > (s.getLastModified().getTime() + maxAge)) trg.add(new KeyVersion(s.getKey()));
+		for (S3Object s: summeries) {
+			if (now > (s.getLastModified().getTime() + maxAge)) trg.add(new ObjectIdentifier(s.getKey()));
 		}
 		return trg;
 	}
 
-	private KeyVersion[] toObjectKeyAndVersions(List<S3Info> src, String ignoreKey) {
-		List<KeyVersion> trg = new ArrayList<KeyVersion>();
+	private ObjectIdentifier[] toObjectKeyAndVersions(List<S3Info> src, String ignoreKey) {
+		List<ObjectIdentifier> trg = new ArrayList<ObjectIdentifier>();
 		Iterator<S3Info> it = src.iterator();
 		S3Info info;
 		while (it.hasNext()) {
 			info = it.next();
 			if (ignoreKey != null && info.getName().equals(ignoreKey)) continue;
-			trg.add(new KeyVersion(info.getName()));
+			trg.add(new ObjectIdentifier(info.getName()));
 		}
-		return trg.toArray(new KeyVersion[trg.size()]);
+		return trg.toArray(new ObjectIdentifier[trg.size()]);
 	}
 
 	public S3Exception toS3Exception(Exception e) {
-		if (e instanceof AmazonServiceException) return toS3Exception((AmazonServiceException) e);
+		if (e instanceof AwsServiceException) return toS3Exception((AwsServiceException) e);
 		S3Exception s3e = new S3Exception(e.getClass().getName() + ":" + e.getMessage());
 		s3e.initCause(e);
 		s3e.setStackTrace(e.getStackTrace());
 		return s3e;
 	}
 
-	private S3Exception toS3Exception(AmazonServiceException se) {
+	private S3Exception toS3Exception(AwsServiceException se) {
 		return toS3Exception(se, null);
 	}
 
@@ -4341,7 +4317,7 @@ public class S3 {
 	 * the message starts as before ("could not copy [...] to [...]") and is followed by the details of
 	 * the response, so the reason (NoSuchKey, AccessDenied, ...) is part of the message
 	 */
-	private static S3Exception copyFailed(String message, AmazonServiceException se) {
+	private static S3Exception copyFailed(String message, AwsServiceException se) {
 		S3Exception cause = toS3Exception(se, null);
 		S3Exception s3e = new S3Exception(message + ";" + cause.getMessage(), se);
 		s3e.setStackTrace(se.getStackTrace());
@@ -4356,7 +4332,7 @@ public class S3 {
 		return s3e;
 	}
 
-	public static S3Exception toS3Exception(AmazonServiceException se, String detail) {
+	public static S3Exception toS3Exception(AwsServiceException se, String detail) {
 		String msg = se.getErrorMessage();
 		if (Util.isEmpty(msg, true)) msg = se.getMessage();
 		if (msg.equals("'")) msg = "";
@@ -4526,18 +4502,18 @@ public class S3 {
 	}
 
 	private static void setACL(PutObjectRequest por, Object acl) {
-		if (acl instanceof CannedAccessControlList) por.setCannedAcl((CannedAccessControlList) acl);
-		else por.setAccessControlList((AccessControlList) acl);
+		if (acl instanceof String) por.setCannedAcl((String) acl);
+		else por.setAccessControlList((AccessControlPolicy) acl);
 	}
 
 	private static void setACL(CreateBucketRequest por, Object acl) {
-		if (acl instanceof CannedAccessControlList) por.setCannedAcl((CannedAccessControlList) acl);
-		else por.setAccessControlList((AccessControlList) acl);
+		if (acl instanceof String) por.setCannedAcl((String) acl);
+		else por.setAccessControlList((AccessControlPolicy) acl);
 	}
 
 	private static void setACL(CopyObjectRequest por, Object acl) {
-		if (acl instanceof CannedAccessControlList) por.setCannedAccessControlList((CannedAccessControlList) acl);
-		else por.setAccessControlList((AccessControlList) acl);
+		if (acl instanceof String) por.setCannedAccessControlList((String) acl);
+		else por.setAccessControlList((AccessControlPolicy) acl);
 	}
 
 	private static HostData toHostData(String host) throws S3Exception {
@@ -4681,8 +4657,8 @@ public class S3 {
 					}
 					catch (Exception e) {
 						// in case the bucket is gone in meantime, we don't care and don't log
-						if (!(e instanceof AmazonServiceException
-								&& (((AmazonServiceException) e).getErrorCode().equals("NoSuchBucket") || ((AmazonServiceException) e).getErrorCode().equals("AccessDenied")))) {
+						if (!(e instanceof AwsServiceException
+								&& (((AwsServiceException) e).getErrorCode().equals("NoSuchBucket") || ((AwsServiceException) e).getErrorCode().equals("AccessDenied")))) {
 							if (log != null) log.error("s3", e);
 						}
 					}

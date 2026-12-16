@@ -1,5 +1,8 @@
 package org.lucee.extension.resource.s3.function;
 
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.model.CompletedPart;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -10,8 +13,6 @@ import java.util.Set;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Util;
 
-import org.lucee.extension.resource.s3.model.CompleteMultipartUploadResult;
-import org.lucee.extension.resource.s3.model.PartETag;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -48,18 +49,18 @@ public class S3CompleteMultipartUpload extends S3Function {
 
 		if (uploadId == null) throw eng.getExceptionUtil().createFunctionException(pc, "S3CompleteMultipartUpload", 3, "uploadId", "the upload id is required", null);
 		// validated before any request
-		List<PartETag> parts = toParts(pc, eng, args[3]);
+		List<CompletedPart> parts = toParts(pc, eng, args[3]);
 
 		try {
 			PropsAndEndpoint pae = extractFromPath(eng, bucketNameOrPath, objectName, accessKeyId, secretAccessKey, host);
 			S3 s3 = S3.getInstance(pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host), toTimeout(timeout), pc.getConfig());
-			CompleteMultipartUploadResult res = s3.completeMultipartUpload(pae.bucketName, pae.objectName, uploadId, parts);
+			CompleteMultipartUploadResponse res = s3.completeMultipartUpload(pae.bucketName, pae.objectName, uploadId, parts);
 			Struct sct = eng.getCreationUtil().createStruct();
 			sct.set("bucketName", pae.bucketName);
-			sct.set("objectName", res.getKey());
-			sct.set("eTag", res.getETag());
-			sct.set("versionId", res.getVersionId() == null ? "" : res.getVersionId());
-			sct.set("location", res.getLocation() == null ? "" : res.getLocation());
+			sct.set("objectName", res.key() == null ? pae.objectName : res.key());
+			sct.set("eTag", S3.removeQuotes(res.eTag()));
+			sct.set("versionId", res.versionId() == null ? "" : res.versionId());
+			sct.set("location", res.location() == null ? "" : res.location());
 			return sct;
 		}
 		catch (Exception e) {
@@ -71,13 +72,13 @@ public class S3CompleteMultipartUpload extends S3Function {
 	 * the parts as array of structs {partNumber, eTag}: not empty, part numbers 1 - 10000 and unique,
 	 * eTag not empty (surrounding quotes are removed), sorted by the part number
 	 */
-	static List<PartETag> toParts(PageContext pc, CFMLEngine eng, Object value) throws PageException {
+	static List<CompletedPart> toParts(PageContext pc, CFMLEngine eng, Object value) throws PageException {
 		Cast cast = eng.getCastUtil();
 		Array arr = cast.toArray(value, null);
 		if (arr == null) throw eng.getExceptionUtil().createFunctionException(pc, "S3CompleteMultipartUpload", 4, "parts", "parts must be an array of structs with the keys partNumber and eTag", null);
 		if (arr.size() == 0) throw eng.getExceptionUtil().createFunctionException(pc, "S3CompleteMultipartUpload", 4, "parts", "parts can not be empty", null);
 		if (arr.size() > 10000) throw eng.getExceptionUtil().createFunctionException(pc, "S3CompleteMultipartUpload", 4, "parts", "a multipart upload has at most 10000 parts", null);
-		List<PartETag> list = new ArrayList<PartETag>(arr.size());
+		List<CompletedPart> list = new ArrayList<CompletedPart>(arr.size());
 		Set<Integer> numbers = new HashSet<Integer>();
 		for (int i = 1; i <= arr.size(); i++) {
 			Struct sct = cast.toStruct(arr.get(i, null), null);
@@ -93,12 +94,12 @@ public class S3CompleteMultipartUpload extends S3Function {
 			if (etag != null) etag = etag.trim();
 			if (etag != null && etag.length() > 1 && etag.startsWith("\"") && etag.endsWith("\"")) etag = etag.substring(1, etag.length() - 1).trim();
 			if (Util.isEmpty(etag, true)) throw eng.getExceptionUtil().createFunctionException(pc, "S3CompleteMultipartUpload", 4, "parts", "the entry [" + i + "] has no eTag", null);
-			list.add(new PartETag(number, etag));
+			list.add(CompletedPart.builder().partNumber(number).eTag(etag).build());
 		}
-		Collections.sort(list, new Comparator<PartETag>() {
+		Collections.sort(list, new Comparator<CompletedPart>() {
 			@Override
-			public int compare(PartETag a, PartETag b) {
-				return Integer.compare(a.getPartNumber(), b.getPartNumber());
+			public int compare(CompletedPart a, CompletedPart b) {
+				return Integer.compare(a.partNumber(), b.partNumber());
 			}
 		});
 		return list;

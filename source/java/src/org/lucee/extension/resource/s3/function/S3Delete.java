@@ -61,7 +61,7 @@ public class S3Delete extends S3Function {
 	public static Object call(PageContext pc, String bucketName, Object objectNames, String accessKeyId, String secretAccessKey, String host, double timeout,
 			boolean throwOnError) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
-		List<KeyVersion> keys = toKeyVersions(eng, objectNames);
+		List<ObjectIdentifier> keys = toKeyVersions(eng, objectNames);
 		S3DeleteResult result;
 		try {
 			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
@@ -91,10 +91,10 @@ public class S3Delete extends S3Function {
 		return toStruct(eng, result);
 	}
 
-	private static List<KeyVersion> toKeyVersions(CFMLEngine eng, Object objectNames) throws PageException {
+	private static List<ObjectIdentifier> toKeyVersions(CFMLEngine eng, Object objectNames) throws PageException {
 		Cast cast = eng.getCastUtil();
 		Array arr = cast.toArray(objectNames);
-		List<KeyVersion> keys = new ArrayList<>();
+		List<ObjectIdentifier> keys = new ArrayList<>();
 		Collection.Key keyKey = eng.getCreationUtil().createKey("key");
 		Collection.Key versionIdKey = eng.getCreationUtil().createKey("versionId");
 		int len = arr.size();
@@ -112,7 +112,7 @@ public class S3Delete extends S3Function {
 				if (Util.isEmpty(key, true))
 					throw eng.getExceptionUtil().createApplicationException("the entry at position [" + i + "] of the argument [objectName] is not a valid object name, use a string or a struct with the keys [key] and [versionId]");
 			}
-			keys.add(new KeyVersion(key, versionId));
+			keys.add(new ObjectIdentifier(key, versionId));
 		}
 		return keys;
 	}

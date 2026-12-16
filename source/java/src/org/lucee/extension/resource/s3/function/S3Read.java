@@ -3,7 +3,8 @@ package org.lucee.extension.resource.s3.function;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Util;
 
-import org.lucee.extension.resource.s3.model.S3Object;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -28,7 +29,7 @@ public class S3Read extends S3Function {
 			timeout = eng.getCastUtil().toDoubleValue(host);
 			host = null;
 		}
-		S3Object obj = null;
+		ResponseInputStream<GetObjectResponse> obj = null;
 		try {
 			// create S3 Instance
 			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
