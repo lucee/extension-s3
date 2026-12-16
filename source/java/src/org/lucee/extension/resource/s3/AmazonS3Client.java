@@ -24,65 +24,13 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
-import org.lucee.extension.resource.s3.model.AbortMultipartUploadRequest;
-import org.lucee.extension.resource.s3.model.AccessControlList;
-import org.lucee.extension.resource.s3.model.AmazonClientException;
-import org.lucee.extension.resource.s3.model.AmazonS3Exception;
-import org.lucee.extension.resource.s3.model.AmazonServiceException;
-import org.lucee.extension.resource.s3.model.AWSCredentials;
-import org.lucee.extension.resource.s3.model.AWSSessionCredentials;
-import org.lucee.extension.resource.s3.model.Bucket;
-import org.lucee.extension.resource.s3.model.CannedAccessControlList;
-import org.lucee.extension.resource.s3.model.CanonicalGrantee;
-import org.lucee.extension.resource.s3.model.CompleteMultipartUploadRequest;
-import org.lucee.extension.resource.s3.model.CompleteMultipartUploadResult;
-import org.lucee.extension.resource.s3.model.CopyObjectRequest;
-import org.lucee.extension.resource.s3.model.CopyObjectResult;
-import org.lucee.extension.resource.s3.model.CopyPartRequest;
-import org.lucee.extension.resource.s3.model.CopyPartResult;
-import org.lucee.extension.resource.s3.model.CreateBucketRequest;
-import org.lucee.extension.resource.s3.model.DeleteObjectsRequest;
-import org.lucee.extension.resource.s3.model.DeleteObjectsRequest.KeyVersion;
-import org.lucee.extension.resource.s3.model.DeleteObjectsResult;
-import org.lucee.extension.resource.s3.model.EmailAddressGrantee;
-import org.lucee.extension.resource.s3.model.GeneratePresignedUrlRequest;
-import org.lucee.extension.resource.s3.model.GetObjectMetadataRequest;
-import org.lucee.extension.resource.s3.model.GetObjectRequest;
-import org.lucee.extension.resource.s3.model.Grant;
-import org.lucee.extension.resource.s3.model.Grantee;
-import org.lucee.extension.resource.s3.model.GroupGrantee;
-import org.lucee.extension.resource.s3.model.Headers;
-import org.lucee.extension.resource.s3.model.InitiateMultipartUploadRequest;
-import org.lucee.extension.resource.s3.model.InitiateMultipartUploadResult;
-import org.lucee.extension.resource.s3.model.ListMultipartUploadsRequest;
-import org.lucee.extension.resource.s3.model.ListObjectsRequest;
-import org.lucee.extension.resource.s3.model.ListPartsRequest;
-import org.lucee.extension.resource.s3.model.ListVersionsRequest;
-import org.lucee.extension.resource.s3.model.MultiObjectDeleteException;
-import org.lucee.extension.resource.s3.model.MultipartUpload;
-import org.lucee.extension.resource.s3.model.MultipartUploadListing;
-import org.lucee.extension.resource.s3.model.ObjectListing;
-import org.lucee.extension.resource.s3.model.ObjectMetadata;
-import org.lucee.extension.resource.s3.model.Owner;
-import org.lucee.extension.resource.s3.model.PartETag;
-import org.lucee.extension.resource.s3.model.PartListing;
-import org.lucee.extension.resource.s3.model.PartSummary;
-import org.lucee.extension.resource.s3.model.Permission;
-import org.lucee.extension.resource.s3.model.PutObjectRequest;
-import org.lucee.extension.resource.s3.model.PutObjectResult;
-import org.lucee.extension.resource.s3.model.S3Object;
-import org.lucee.extension.resource.s3.model.S3ObjectSummary;
-import org.lucee.extension.resource.s3.model.S3VersionSummary;
-import org.lucee.extension.resource.s3.model.SSECustomerKey;
-import org.lucee.extension.resource.s3.model.UploadPartRequest;
-import org.lucee.extension.resource.s3.model.UploadPartResult;
-import org.lucee.extension.resource.s3.model.VersionListing;
 import org.lucee.extension.resource.s3.region.RegionFactory;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -104,6 +52,7 @@ import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
 import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.ContentStreamProvider;
@@ -123,8 +72,9 @@ import software.amazon.awssdk.utils.http.SdkHttpUtils;
 /**
  * The S3 client of the extension, on top of the AWS SDK for Java v2 (LDEV-7160). One instance per configuration
  * (credentials, host, region, path style, ssl, pool settings) is pooled and reused; it holds one SDK client with its
- * own HTTP connection pool. The methods take and return the classes of org.lucee.extension.resource.s3.model, so the
- * rest of the extension does not depend on the SDK.
+ * own HTTP connection pool. The operations use the types of the SDK directly (see call), this class only adds what
+ * the extension needs on top: the pool of clients, credentials, regions and endpoints, and the error details SDK v1
+ * reported.
  */
 public class AmazonS3Client {
 
@@ -233,10 +183,8 @@ public class AmazonS3Client {
 		}
 
 		/** used by the tests of LDEV-7004 to see if the client is shut down (a request fails with "Connection pool shut down") */
-		public ObjectMetadata getObjectMetadata(String bucketName, String key) {
-			software.amazon.awssdk.services.s3.model.HeadObjectResponse r = s3
-					.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucketName).key(key).build());
-			return ObjectMetadata.fromHeaders(r.sdkHttpResponse().headers());
+		public software.amazon.awssdk.services.s3.model.HeadObjectResponse headObject(String bucketName, String key) {
+			return s3.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucketName).key(key).build());
 		}
 
 		void close() {
@@ -348,44 +296,13 @@ public class AmazonS3Client {
 	 * LDEV-7142: the credentials the client signs with (explicit keys or the default chain). Call it for every use and
 	 * do not keep the result: the SDK refreshes temporary credentials (instance or task role) before they expire.
 	 */
-	public AWSCredentials getCredentials() {
-		final AwsCredentials c;
+	public AwsCredentials getCredentials() {
 		try {
-			c = credentialsProvider().resolveCredentials();
+			return credentialsProvider().resolveCredentials();
 		}
 		catch (RuntimeException e) {
-			throw convert(e);
+			throw normalize(e);
 		}
-		if (c instanceof AwsSessionCredentials) {
-			final AwsSessionCredentials sc = (AwsSessionCredentials) c;
-			return new AWSSessionCredentials() {
-				@Override
-				public String getAWSAccessKeyId() {
-					return sc.accessKeyId();
-				}
-
-				@Override
-				public String getAWSSecretKey() {
-					return sc.secretAccessKey();
-				}
-
-				@Override
-				public String getSessionToken() {
-					return sc.sessionToken();
-				}
-			};
-		}
-		return new AWSCredentials() {
-			@Override
-			public String getAWSAccessKeyId() {
-				return c.accessKeyId();
-			}
-
-			@Override
-			public String getAWSSecretKey() {
-				return c.secretAccessKey();
-			}
-		};
 	}
 
 	/**
@@ -454,18 +371,15 @@ public class AmazonS3Client {
 
 	/////////////////////////////////// execution ///////////////////////////////////
 
-	private interface Op<T> {
-		T run(Inner c);
-	}
-
 	/**
-	 * runs the operation with the current inner client; if the connection pool of that client turns out to be shut down
-	 * (LDEV-7004), once more with a new one. Exceptions of the SDK are translated into the model exceptions.
+	 * runs an operation with the SDK client of this configuration; if the connection pool of that client turns out to be
+	 * shut down (LDEV-7004), once more with a new one. An error response of the service is thrown as AwsServiceException
+	 * carrying the error code, message and request ids SDK v1 reported (see normalize), other exceptions as they are.
 	 */
-	private <T> T exec(Op<T> op) {
+	public <T> T call(Function<S3Client, T> op) {
 		Inner c = client;
 		try {
-			return op.run(c);
+			return op.apply(c.s3);
 		}
 		catch (RuntimeException e) {
 			Inner fresh;
@@ -473,13 +387,13 @@ public class AmazonS3Client {
 				fresh = retry(c, e);
 			}
 			catch (RuntimeException re) {
-				throw convert(re);
+				throw normalize(re);
 			}
 			try {
-				return op.run(fresh);
+				return op.apply(fresh.s3);
 			}
 			catch (RuntimeException e2) {
-				throw convert(e2);
+				throw normalize(e2);
 			}
 		}
 	}
@@ -488,11 +402,14 @@ public class AmazonS3Client {
 	 * the request timeout of the current call (argument requestTimeout of the functions): the limit of one HTTP attempt
 	 * and of the whole request including the retries
 	 */
-	private static AwsRequestOverrideConfiguration ovr() {
+	public static AwsRequestOverrideConfiguration ovr() {
 		return ovr(null);
 	}
 
-	private static AwsRequestOverrideConfiguration ovr(Map<String, String> headers) {
+	/**
+	 * the request timeout of the current call and additional headers of the request
+	 */
+	public static AwsRequestOverrideConfiguration ovr(Map<String, String> headers) {
 		Long timeout = S3Util.getRequestTimeout();
 		if (timeout == null && (headers == null || headers.isEmpty())) return null;
 		AwsRequestOverrideConfiguration.Builder b = AwsRequestOverrideConfiguration.builder();
@@ -508,37 +425,30 @@ public class AmazonS3Client {
 		return b.build();
 	}
 
-	/**
-	 * translates an exception of the SDK into the model exceptions, an error response of the service is parsed the same
-	 * way SDK v1 did (error code, message, request ids and the additional details of the error document)
-	 */
-	static RuntimeException convert(RuntimeException e) {
-		if (e instanceof AmazonClientException) return e;
-		if (e instanceof AwsServiceException) return toAmazonS3Exception((AwsServiceException) e);
-		if (e instanceof SdkException) return new org.lucee.extension.resource.s3.model.SdkClientException(e.getMessage(), e);
-		return e;
-	}
+	/////////////////////////////////// errors ///////////////////////////////////
 
-	static AmazonS3Exception toAmazonS3Exception(AwsServiceException se) {
+	// the service name of an error that went through normalize
+	private static final String SERVICE_NAME = "Amazon S3";
+	public static final String HEADER_BUCKET_REGION = "x-amz-bucket-region";
+	private static final String HEADER_REQUEST_ID = "x-amz-request-id";
+	private static final String HEADER_EXTENDED_REQUEST_ID = "x-amz-id-2";
+
+	/**
+	 * An error response of the service with the error code, message and request ids read the way SDK v1 did: from the
+	 * error document, or, without one (HEAD), from the status line ("404 Not Found") and the response headers. The SDK
+	 * exception is the cause.
+	 */
+	static RuntimeException normalize(RuntimeException e) {
+		if (!(e instanceof AwsServiceException)) return e;
+		AwsServiceException se = (AwsServiceException) e;
 		AwsErrorDetails details = se.awsErrorDetails();
+		if (details != null && SERVICE_NAME.equals(details.serviceName())) return e;
 		SdkHttpResponse rsp = details == null ? null : details.sdkHttpResponse();
 		int status = se.statusCode();
-		String raw = null;
-		try {
-			if (details != null && details.rawResponse() != null) raw = details.rawResponse().asUtf8String();
-		}
-		catch (Exception ignore) {
-		}
-		if (raw != null && raw.trim().isEmpty()) raw = null;
-
-		Map<String, String> additional = new LinkedHashMap<String, String>();
-		String bucketRegion = rsp == null ? null : rsp.firstMatchingHeader(Headers.S3_BUCKET_REGION).orElse(null);
-
+		String raw = raw(details);
 		Element error = raw == null ? null : parseError(raw);
-		AmazonS3Exception ex;
+		String code = null, message = null, requestId = null, hostId = null;
 		if (error != null) {
-			addDetail(additional, Headers.S3_BUCKET_REGION, bucketRegion);
-			String code = null, message = null, requestId = null, hostId = null;
 			NodeList children = error.getChildNodes();
 			for (int i = 0; i < children.getLength(); i++) {
 				Node n = children.item(i);
@@ -549,41 +459,111 @@ public class AmazonS3Client {
 				else if ("Code".equals(name)) code = text;
 				else if ("RequestId".equals(name)) requestId = text;
 				else if ("HostId".equals(name)) hostId = text;
-				else addDetail(additional, name, text);
 			}
-			ex = new AmazonS3Exception(message, se);
-			ex.setErrorCode(code);
-			ex.setRequestId(requestId);
-			ex.setExtendedRequestId(hostId);
 		}
 		else if (details != null && !isEmpty(details.errorCode()) && !Boolean.TRUE.equals(S3HttpPoolMonitor.isHeadFailure(se))) {
 			// the SDK parsed the error document, but the raw body was not kept (for example CopyObject)
-			addDetail(additional, Headers.S3_BUCKET_REGION, bucketRegion);
-			ex = new AmazonS3Exception(details.errorMessage(), se);
-			ex.setErrorCode(details.errorCode());
-			ex.setRequestId(se.requestId());
-			if (se instanceof software.amazon.awssdk.services.s3.model.S3Exception) {
-				ex.setExtendedRequestId(((software.amazon.awssdk.services.s3.model.S3Exception) se).extendedRequestId());
-			}
+			message = details.errorMessage();
+			code = details.errorCode();
+			requestId = se.requestId();
+			if (se instanceof software.amazon.awssdk.services.s3.model.S3Exception) hostId = ((software.amazon.awssdk.services.s3.model.S3Exception) se).extendedRequestId();
 		}
 		else {
 			// no error document (HEAD) or one that cannot be parsed: what the status line and the headers tell
 			String statusText = rsp == null ? null : rsp.statusText().orElse(null);
 			if (statusText == null) statusText = reasonPhrase(status);
-			ex = new AmazonS3Exception(statusText, se);
-			ex.setErrorCode(status + " " + statusText);
+			message = statusText;
+			code = status + " " + statusText;
 			if (rsp != null) {
-				ex.setRequestId(rsp.firstMatchingHeader(Headers.REQUEST_ID).orElse(null));
-				ex.setExtendedRequestId(rsp.firstMatchingHeader(Headers.EXTENDED_REQUEST_ID).orElse(null));
+				requestId = rsp.firstMatchingHeader(HEADER_REQUEST_ID).orElse(null);
+				hostId = rsp.firstMatchingHeader(HEADER_EXTENDED_REQUEST_ID).orElse(null);
 			}
-			addDetail(additional, Headers.S3_BUCKET_REGION, bucketRegion);
 		}
-		ex.setHeadRequest(Boolean.TRUE.equals(S3HttpPoolMonitor.isHeadFailure(se)));
-		if (rsp != null) ex.setCloudFrontId(rsp.firstMatchingHeader(Headers.CLOUD_FRONT_ID).orElse(null));
-		ex.setErrorResponseXml(raw);
-		ex.setStatusCode(status);
-		ex.setAdditionalDetails(additional.isEmpty() ? null : additional);
+		software.amazon.awssdk.services.s3.model.S3Exception ex = (software.amazon.awssdk.services.s3.model.S3Exception) software.amazon.awssdk.services.s3.model.S3Exception.builder()
+				.awsErrorDetails(AwsErrorDetails.builder().errorCode(code).errorMessage(message).serviceName(SERVICE_NAME).sdkHttpResponse(rsp)
+						.rawResponse(details == null ? null : details.rawResponse()).build())
+				.message(message).statusCode(status).requestId(requestId).extendedRequestId(hostId).cause(se).build();
+		ex.setStackTrace(se.getStackTrace());
 		return ex;
+	}
+
+	/**
+	 * the error code (NoSuchKey, AccessDenied, ... or "404 Not Found" for a response without error document)
+	 */
+	public static String errorCode(AwsServiceException se) {
+		AwsErrorDetails d = se.awsErrorDetails();
+		return d == null ? null : d.errorCode();
+	}
+
+	/**
+	 * the message of the error document (or the status text)
+	 */
+	public static String errorMessage(AwsServiceException se) {
+		AwsErrorDetails d = se.awsErrorDetails();
+		return d == null ? null : d.errorMessage();
+	}
+
+	/**
+	 * the error document as it was received, null if there is none
+	 */
+	public static String errorResponseXml(AwsServiceException se) {
+		return raw(se.awsErrorDetails());
+	}
+
+	public static String extendedRequestId(AwsServiceException se) {
+		if (se instanceof software.amazon.awssdk.services.s3.model.S3Exception) return ((software.amazon.awssdk.services.s3.model.S3Exception) se).extendedRequestId();
+		return null;
+	}
+
+	/**
+	 * the error was the response to a HEAD request (it has no error document)
+	 */
+	public static boolean isHeadRequest(AwsServiceException se) {
+		Throwable t = se.getCause() instanceof AwsServiceException ? se.getCause() : se;
+		return Boolean.TRUE.equals(S3HttpPoolMonitor.isHeadFailure(t));
+	}
+
+	/**
+	 * the message as SDK v1 formatted it
+	 */
+	public static String legacyMessage(AwsServiceException se) {
+		return errorMessage(se) + " (Service: " + SERVICE_NAME + "; Status Code: " + se.statusCode() + "; Error Code: " + errorCode(se) + "; Request ID: " + se.requestId()
+				+ "; S3 Extended Request ID: " + extendedRequestId(se) + "; Proxy: null)";
+	}
+
+	/**
+	 * the elements of the error document other than Code, Message, RequestId and HostId, and the region of the bucket if
+	 * the response names it (as SDK v1 reported them), null if there are none
+	 */
+	public static Map<String, String> additionalDetails(AwsServiceException se) {
+		AwsErrorDetails details = se.awsErrorDetails();
+		SdkHttpResponse rsp = details == null ? null : details.sdkHttpResponse();
+		Map<String, String> additional = new LinkedHashMap<String, String>();
+		addDetail(additional, HEADER_BUCKET_REGION, rsp == null ? null : rsp.firstMatchingHeader(HEADER_BUCKET_REGION).orElse(null));
+		String raw = raw(details);
+		Element error = raw == null ? null : parseError(raw);
+		if (error != null) {
+			NodeList children = error.getChildNodes();
+			for (int i = 0; i < children.getLength(); i++) {
+				Node n = children.item(i);
+				if (!(n instanceof Element)) continue;
+				String name = n.getLocalName() == null ? n.getNodeName() : n.getLocalName();
+				if ("Message".equals(name) || "Code".equals(name) || "RequestId".equals(name) || "HostId".equals(name)) continue;
+				addDetail(additional, name, n.getTextContent() == null ? null : n.getTextContent().trim());
+			}
+		}
+		return additional.isEmpty() ? null : additional;
+	}
+
+	private static String raw(AwsErrorDetails details) {
+		String raw = null;
+		try {
+			if (details != null && details.rawResponse() != null) raw = details.rawResponse().asUtf8String();
+		}
+		catch (Exception ignore) {
+		}
+		if (raw != null && raw.trim().isEmpty()) raw = null;
+		return raw;
 	}
 
 	private static boolean isEmpty(String str) {
@@ -662,878 +642,17 @@ public class AmazonS3Client {
 		}
 	}
 
-	/////////////////////////////////// conversion ///////////////////////////////////
-
-	private static Date toDate(Instant i) {
-		return i == null ? null : Date.from(i);
-	}
-
-	private static Owner toOwner(software.amazon.awssdk.services.s3.model.Owner o) {
-		if (o == null) return null;
-		return new Owner(o.id(), o.displayName());
-	}
-
-	private static Owner toOwner(software.amazon.awssdk.services.s3.model.Initiator o) {
-		if (o == null) return null;
-		return new Owner(o.id(), o.displayName());
-	}
-
-	private static String q(String etag) {
-		return ObjectMetadata.removeQuotes(etag);
-	}
-
-	private static AccessControlList toACL(software.amazon.awssdk.services.s3.model.Owner owner, List<software.amazon.awssdk.services.s3.model.Grant> grants) {
-		AccessControlList acl = new AccessControlList();
-		acl.setOwner(toOwner(owner));
-		if (grants != null) {
-			for (software.amazon.awssdk.services.s3.model.Grant g: grants) {
-				software.amazon.awssdk.services.s3.model.Grantee ge = g.grantee();
-				Grantee grantee = null;
-				if (ge != null) {
-					software.amazon.awssdk.services.s3.model.Type t = ge.type();
-					if (t == software.amazon.awssdk.services.s3.model.Type.GROUP) {
-						grantee = GroupGrantee.parseGroupGrantee(ge.uri());
-						if (grantee == null) grantee = new CanonicalGrantee(ge.uri());
-					}
-					else if (t == software.amazon.awssdk.services.s3.model.Type.AMAZON_CUSTOMER_BY_EMAIL) {
-						grantee = new EmailAddressGrantee(ge.emailAddress());
-					}
-					else {
-						CanonicalGrantee cg = new CanonicalGrantee(ge.id());
-						cg.setDisplayName(ge.displayName());
-						grantee = cg;
-					}
-				}
-				acl.getGrantsAsList().add(new Grant(grantee, Permission.parsePermission(g.permissionAsString())));
-			}
-		}
-		return acl;
-	}
-
-	private static software.amazon.awssdk.services.s3.model.AccessControlPolicy toPolicy(AccessControlList acl) {
-		software.amazon.awssdk.services.s3.model.AccessControlPolicy.Builder b = software.amazon.awssdk.services.s3.model.AccessControlPolicy.builder();
-		Owner o = acl.getOwner();
-		if (o != null) b.owner(software.amazon.awssdk.services.s3.model.Owner.builder().id(o.getId()).displayName(o.getDisplayName()).build());
-		List<software.amazon.awssdk.services.s3.model.Grant> grants = new ArrayList<software.amazon.awssdk.services.s3.model.Grant>();
-		for (Grant g: acl.getGrantsAsList()) {
-			Grantee ge = g.getGrantee();
-			software.amazon.awssdk.services.s3.model.Grantee.Builder gb = software.amazon.awssdk.services.s3.model.Grantee.builder();
-			if (ge instanceof GroupGrantee) gb.type(software.amazon.awssdk.services.s3.model.Type.GROUP).uri(ge.getIdentifier());
-			else if (ge instanceof EmailAddressGrantee) gb.type(software.amazon.awssdk.services.s3.model.Type.AMAZON_CUSTOMER_BY_EMAIL).emailAddress(ge.getIdentifier());
-			else {
-				gb.type(software.amazon.awssdk.services.s3.model.Type.CANONICAL_USER).id(ge.getIdentifier());
-				if (ge instanceof CanonicalGrantee && ((CanonicalGrantee) ge).getDisplayName() != null) gb.displayName(((CanonicalGrantee) ge).getDisplayName());
-			}
-			grants.add(software.amazon.awssdk.services.s3.model.Grant.builder().grantee(gb.build()).permission(g.getPermission() == null ? null : g.getPermission().toString()).build());
-		}
-		b.grants(grants);
-		return b.build();
-	}
-
-	/**
-	 * the x-amz-grant-* headers SDK v1 sent for an access control list on a put, copy or create bucket, per permission
-	 */
-	private static Map<Permission, String> toGrantHeaders(AccessControlList acl) {
-		Map<Permission, String> map = new LinkedHashMap<Permission, String>();
-		for (Grant g: acl.getGrantsAsList()) {
-			if (g.getGrantee() == null || g.getPermission() == null) continue;
-			String v = g.getGrantee().getTypeIdentifier() + "=\"" + g.getGrantee().getIdentifier() + "\"";
-			String existing = map.get(g.getPermission());
-			map.put(g.getPermission(), existing == null ? v : existing + ", " + v);
-		}
-		return map;
-	}
-
-	/**
-	 * the values of an ObjectMetadata that are sent with a put, copy (with new metadata) or create multipart upload
-	 */
-	private static final class Meta {
-		String contentType;
-		String cacheControl;
-		String contentDisposition;
-		String contentEncoding;
-		String contentLanguage;
-		String contentMd5;
-		Instant expires;
-		Map<String, String> user;
-		String sse;
-		String kmsKeyId;
-		String redirect;
-		String storageClass;
-
-		Meta(ObjectMetadata md) {
-			if (md == null) return;
-			contentType = md.getContentType();
-			cacheControl = md.getCacheControl();
-			contentDisposition = md.getContentDisposition();
-			contentEncoding = md.getContentEncoding();
-			contentLanguage = md.getContentLanguage();
-			contentMd5 = md.getContentMD5();
-			if (md.getHttpExpiresDate() != null) expires = md.getHttpExpiresDate().toInstant();
-			if (md.getUserMetadata() != null && !md.getUserMetadata().isEmpty()) user = new LinkedHashMap<String, String>(md.getUserMetadata());
-			sse = md.getSSEAlgorithm();
-			Object kms = md.getRawMetadataValue(Headers.SERVER_SIDE_ENCRYPTION_AWS_KMS_KEYID);
-			if (kms != null) kmsKeyId = kms.toString();
-			Object r = md.getRawMetadataValue(Headers.REDIRECT_LOCATION);
-			if (r != null) redirect = r.toString();
-			storageClass = md.getStorageClass();
-		}
-	}
-
-	/////////////////////////////////// operations ///////////////////////////////////
-
-	public List<Bucket> listBuckets() {
-		return exec(c -> {
-			List<Bucket> list = new ArrayList<Bucket>();
-			String token = null;
-			do {
-				software.amazon.awssdk.services.s3.model.ListBucketsRequest.Builder b = software.amazon.awssdk.services.s3.model.ListBucketsRequest.builder().overrideConfiguration(ovr());
-				if (token != null) b.continuationToken(token);
-				software.amazon.awssdk.services.s3.model.ListBucketsResponse r = c.s3.listBuckets(b.build());
-				Owner owner = toOwner(r.owner());
-				for (software.amazon.awssdk.services.s3.model.Bucket vb: r.buckets()) {
-					Bucket bucket = new Bucket(vb.name());
-					bucket.setOwner(owner);
-					bucket.setCreationDate(toDate(vb.creationDate()));
-					list.add(bucket);
-				}
-				token = r.continuationToken();
-			}
-			while (token != null && !token.isEmpty());
-			return list;
-		});
-	}
-
-	public Owner getS3AccountOwner() {
-		return exec(c -> toOwner(c.s3.listBuckets(software.amazon.awssdk.services.s3.model.ListBucketsRequest.builder().overrideConfiguration(ovr()).build()).owner()));
-	}
-
-	public Bucket createBucket(String bucketName) {
-		return createBucket(new CreateBucketRequest(bucketName));
-	}
-
-	public Bucket createBucket(CreateBucketRequest req) {
-		final String name = req.getBucketName();
-		String r = req.getRegion();
-		if (r == null || r.isEmpty()) r = region == null ? null : region.getName();
-		final String location = r;
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.CreateBucketRequest.Builder b = software.amazon.awssdk.services.s3.model.CreateBucketRequest.builder().bucket(name).overrideConfiguration(ovr());
-			// only set the location constraint if the region is not us-east-1 (like SDK v1)
-			if (location != null && !location.isEmpty() && !US_EAST_1.equalsIgnoreCase(location) && !"US".equals(location)) {
-				b.createBucketConfiguration(software.amazon.awssdk.services.s3.model.CreateBucketConfiguration.builder().locationConstraint(location).build());
-			}
-			if (req.getCannedAcl() != null) b.acl(req.getCannedAcl().toString());
-			else if (req.getAccessControlList() != null) {
-				for (Map.Entry<Permission, String> e: toGrantHeaders(req.getAccessControlList()).entrySet()) {
-					switch (e.getKey()) {
-					case FullControl:
-						b.grantFullControl(e.getValue());
-						break;
-					case Read:
-						b.grantRead(e.getValue());
-						break;
-					case Write:
-						b.grantWrite(e.getValue());
-						break;
-					case ReadAcp:
-						b.grantReadACP(e.getValue());
-						break;
-					case WriteAcp:
-						b.grantWriteACP(e.getValue());
-						break;
-					}
-				}
-			}
-			c.s3.createBucket(b.build());
-			return new Bucket(name);
-		});
-	}
-
-	public void deleteBucket(String bucketName) {
-		exec(c -> c.s3.deleteBucket(software.amazon.awssdk.services.s3.model.DeleteBucketRequest.builder().bucket(bucketName).overrideConfiguration(ovr()).build()));
-	}
-
-	/**
-	 * like SDK v1: a bucket exists if it is readable (its ACL), the access is denied or the bucket is in another region
-	 */
-	public boolean doesBucketExistV2(String bucketName) {
-		try {
-			getBucketAcl(bucketName);
-			return true;
-		}
-		catch (AmazonServiceException ase) {
-			if (ase.getStatusCode() == 301 || ase.getStatusCode() == 403) return true;
-			if (ase.getStatusCode() == 404) return false;
-			throw ase;
-		}
-	}
-
-	/**
-	 * the region of the bucket, "US" for us-east-1 (as SDK v1 returned it)
-	 */
-	public String getBucketLocation(String bucketName) {
-		return exec(c -> {
-			String loc = c.s3.getBucketLocation(software.amazon.awssdk.services.s3.model.GetBucketLocationRequest.builder().bucket(bucketName).overrideConfiguration(ovr()).build()).locationConstraintAsString();
-			if (loc == null || loc.isEmpty() || "null".equals(loc)) return "US";
-			// the legacy name of eu-west-1
-			if ("EU".equals(loc)) return "eu-west-1";
-			return loc;
-		});
-	}
-
-	public AccessControlList getBucketAcl(String bucketName) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.GetBucketAclResponse r = c.s3.getBucketAcl(software.amazon.awssdk.services.s3.model.GetBucketAclRequest.builder().bucket(bucketName).overrideConfiguration(ovr()).build());
-			return toACL(r.owner(), r.grants());
-		});
-	}
-
-	public void setBucketAcl(String bucketName, AccessControlList acl) {
-		exec(c -> c.s3.putBucketAcl(software.amazon.awssdk.services.s3.model.PutBucketAclRequest.builder().bucket(bucketName).accessControlPolicy(toPolicy(acl)).overrideConfiguration(ovr()).build()));
-	}
-
-	public void setBucketAcl(String bucketName, CannedAccessControlList acl) {
-		exec(c -> c.s3.putBucketAcl(software.amazon.awssdk.services.s3.model.PutBucketAclRequest.builder().bucket(bucketName).acl(acl.toString()).overrideConfiguration(ovr()).build()));
-	}
-
-	public AccessControlList getObjectAcl(String bucketName, String key) {
-		return getObjectAcl(bucketName, key, null);
-	}
-
-	public AccessControlList getObjectAcl(String bucketName, String key, String versionId) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.GetObjectAclResponse r = c.s3.getObjectAcl(software.amazon.awssdk.services.s3.model.GetObjectAclRequest.builder().bucket(bucketName).key(key).versionId(versionId).overrideConfiguration(ovr()).build());
-			return toACL(r.owner(), r.grants());
-		});
-	}
-
-	public void setObjectAcl(String bucketName, String key, AccessControlList acl) {
-		exec(c -> c.s3.putObjectAcl(software.amazon.awssdk.services.s3.model.PutObjectAclRequest.builder().bucket(bucketName).key(key).accessControlPolicy(toPolicy(acl)).overrideConfiguration(ovr()).build()));
-	}
-
-	public void setObjectAcl(String bucketName, String key, CannedAccessControlList acl) {
-		exec(c -> c.s3.putObjectAcl(software.amazon.awssdk.services.s3.model.PutObjectAclRequest.builder().bucket(bucketName).key(key).acl(acl.toString()).overrideConfiguration(ovr()).build()));
-	}
-
-	public ObjectListing listObjects(String bucketName) {
-		return listObjects(new ListObjectsRequest(bucketName, null, null, null, null));
-	}
-
-	public ObjectListing listObjects(String bucketName, String prefix) {
-		return listObjects(new ListObjectsRequest(bucketName, prefix, null, null, null));
-	}
-
-	public ObjectListing listObjects(ListObjectsRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.ListObjectsRequest.Builder b = software.amazon.awssdk.services.s3.model.ListObjectsRequest.builder().bucket(req.getBucketName()).overrideConfiguration(ovr());
-			if (req.getPrefix() != null) b.prefix(req.getPrefix());
-			if (req.getMarker() != null) b.marker(req.getMarker());
-			if (req.getDelimiter() != null) b.delimiter(req.getDelimiter());
-			if (req.getMaxKeys() != null) b.maxKeys(req.getMaxKeys());
-			if (req.getEncodingType() != null) b.encodingType(req.getEncodingType());
-			software.amazon.awssdk.services.s3.model.ListObjectsResponse r = c.s3.listObjects(b.build());
-
-			ObjectListing l = new ObjectListing();
-			l.setBucketName(req.getBucketName());
-			l.setPrefix(req.getPrefix());
-			l.setMarker(req.getMarker());
-			l.setDelimiter(req.getDelimiter());
-			l.setEncodingType(req.getEncodingType());
-			if (r.maxKeys() != null) l.setMaxKeys(r.maxKeys().intValue());
-			else if (req.getMaxKeys() != null) l.setMaxKeys(req.getMaxKeys().intValue());
-			l.setTruncated(Boolean.TRUE.equals(r.isTruncated()));
-			for (software.amazon.awssdk.services.s3.model.S3Object o: r.contents()) {
-				S3ObjectSummary s = new S3ObjectSummary();
-				s.setBucketName(req.getBucketName());
-				s.setKey(o.key());
-				s.setETag(q(o.eTag()));
-				s.setSize(o.size() == null ? 0 : o.size().longValue());
-				s.setLastModified(toDate(o.lastModified()));
-				s.setStorageClass(o.storageClassAsString());
-				s.setOwner(toOwner(o.owner()));
-				l.getObjectSummaries().add(s);
-			}
-			for (software.amazon.awssdk.services.s3.model.CommonPrefix cp: r.commonPrefixes()) {
-				l.getCommonPrefixes().add(cp.prefix());
-			}
-			String next = r.nextMarker();
-			// S3 only returns NextMarker when a delimiter is used, otherwise the last key is the marker (like SDK v1)
-			if (l.isTruncated() && (next == null || next.isEmpty())) {
-				next = null;
-				if (!l.getObjectSummaries().isEmpty()) next = l.getObjectSummaries().get(l.getObjectSummaries().size() - 1).getKey();
-				else if (!l.getCommonPrefixes().isEmpty()) next = l.getCommonPrefixes().get(l.getCommonPrefixes().size() - 1);
-			}
-			l.setNextMarker(next);
-			return l;
-		});
-	}
-
-	public ObjectListing listNextBatchOfObjects(ObjectListing previous) {
-		if (!previous.isTruncated()) {
-			ObjectListing empty = new ObjectListing();
-			empty.setBucketName(previous.getBucketName());
-			empty.setDelimiter(previous.getDelimiter());
-			empty.setMarker(previous.getNextMarker());
-			empty.setMaxKeys(previous.getMaxKeys());
-			empty.setPrefix(previous.getPrefix());
-			empty.setEncodingType(previous.getEncodingType());
-			empty.setTruncated(false);
-			return empty;
-		}
-		ListObjectsRequest req = new ListObjectsRequest(previous.getBucketName(), previous.getPrefix(), previous.getNextMarker(), previous.getDelimiter(),
-				previous.getMaxKeys() > 0 ? Integer.valueOf(previous.getMaxKeys()) : null);
-		req.setEncodingType(previous.getEncodingType());
-		return listObjects(req);
-	}
-
-	public VersionListing listVersions(String bucketName, String prefix) {
-		return listVersions(new ListVersionsRequest(bucketName).withPrefix(prefix));
-	}
-
-	public VersionListing listVersions(ListVersionsRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.ListObjectVersionsRequest.Builder b = software.amazon.awssdk.services.s3.model.ListObjectVersionsRequest.builder().bucket(req.getBucketName()).overrideConfiguration(ovr());
-			if (req.getPrefix() != null) b.prefix(req.getPrefix());
-			if (req.getKeyMarker() != null) b.keyMarker(req.getKeyMarker());
-			if (req.getVersionIdMarker() != null) b.versionIdMarker(req.getVersionIdMarker());
-			if (req.getDelimiter() != null) b.delimiter(req.getDelimiter());
-			if (req.getMaxResults() != null) b.maxKeys(req.getMaxResults());
-			if (req.getEncodingType() != null) b.encodingType(req.getEncodingType());
-			software.amazon.awssdk.services.s3.model.ListObjectVersionsResponse r = c.s3.listObjectVersions(b.build());
-
-			VersionListing l = new VersionListing();
-			l.setBucketName(req.getBucketName());
-			l.setPrefix(req.getPrefix());
-			l.setKeyMarker(req.getKeyMarker());
-			l.setVersionIdMarker(req.getVersionIdMarker());
-			l.setDelimiter(req.getDelimiter());
-			l.setEncodingType(req.getEncodingType());
-			if (r.maxKeys() != null) l.setMaxKeys(r.maxKeys().intValue());
-			l.setTruncated(Boolean.TRUE.equals(r.isTruncated()));
-			l.setNextKeyMarker(r.nextKeyMarker());
-			l.setNextVersionIdMarker(r.nextVersionIdMarker());
-			List<S3VersionSummary> all = new ArrayList<S3VersionSummary>();
-			for (software.amazon.awssdk.services.s3.model.ObjectVersion v: r.versions()) {
-				S3VersionSummary s = new S3VersionSummary();
-				s.setBucketName(req.getBucketName());
-				s.setKey(v.key());
-				s.setVersionId(v.versionId());
-				s.setIsLatest(Boolean.TRUE.equals(v.isLatest()));
-				s.setLastModified(toDate(v.lastModified()));
-				s.setOwner(toOwner(v.owner()));
-				s.setSize(v.size() == null ? 0 : v.size().longValue());
-				s.setETag(q(v.eTag()));
-				s.setStorageClass(v.storageClassAsString());
-				all.add(s);
-			}
-			for (software.amazon.awssdk.services.s3.model.DeleteMarkerEntry d: r.deleteMarkers()) {
-				S3VersionSummary s = new S3VersionSummary();
-				s.setBucketName(req.getBucketName());
-				s.setKey(d.key());
-				s.setVersionId(d.versionId());
-				s.setIsLatest(Boolean.TRUE.equals(d.isLatest()));
-				s.setLastModified(toDate(d.lastModified()));
-				s.setOwner(toOwner(d.owner()));
-				s.setIsDeleteMarker(true);
-				all.add(s);
-			}
-			// S3 sends versions and delete markers in one list ordered by key, newest first; SDK v2 splits them
-			if (!r.deleteMarkers().isEmpty()) {
-				Collections.sort(all, new Comparator<S3VersionSummary>() {
-					@Override
-					public int compare(S3VersionSummary a, S3VersionSummary b) {
-						int c = a.getKey().compareTo(b.getKey());
-						if (c != 0) return c;
-						if (a.isLatest() != b.isLatest()) return a.isLatest() ? -1 : 1;
-						Date da = a.getLastModified(), db = b.getLastModified();
-						if (da == null || db == null) return 0;
-						return db.compareTo(da);
-					}
-				});
-			}
-			l.setVersionSummaries(all);
-			for (software.amazon.awssdk.services.s3.model.CommonPrefix cp: r.commonPrefixes()) {
-				l.getCommonPrefixes().add(cp.prefix());
-			}
-			return l;
-		});
-	}
-
-	public VersionListing listNextBatchOfVersions(VersionListing previous) {
-		if (!previous.isTruncated()) {
-			VersionListing empty = new VersionListing();
-			empty.setBucketName(previous.getBucketName());
-			empty.setDelimiter(previous.getDelimiter());
-			empty.setKeyMarker(previous.getNextKeyMarker());
-			empty.setVersionIdMarker(previous.getNextVersionIdMarker());
-			empty.setMaxKeys(previous.getMaxKeys());
-			empty.setPrefix(previous.getPrefix());
-			empty.setEncodingType(previous.getEncodingType());
-			empty.setTruncated(false);
-			return empty;
-		}
-		ListVersionsRequest req = new ListVersionsRequest(previous.getBucketName()).withPrefix(previous.getPrefix()).withKeyMarker(previous.getNextKeyMarker())
-				.withVersionIdMarker(previous.getNextVersionIdMarker()).withDelimiter(previous.getDelimiter())
-				.withMaxResults(previous.getMaxKeys() > 0 ? Integer.valueOf(previous.getMaxKeys()) : null).withEncodingType(previous.getEncodingType());
-		return listVersions(req);
-	}
-
-	public ObjectMetadata getObjectMetadata(String bucketName, String key) {
-		return getObjectMetadata(new GetObjectMetadataRequest(bucketName, key));
-	}
-
-	public ObjectMetadata getObjectMetadata(GetObjectMetadataRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.HeadObjectResponse r = c.s3
-					.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(req.getBucketName()).key(req.getKey()).versionId(req.getVersionId()).overrideConfiguration(ovr()).build());
-			return ObjectMetadata.fromHeaders(r.sdkHttpResponse().headers());
-		});
-	}
-
-	public boolean doesObjectExist(String bucketName, String key) {
-		try {
-			getObjectMetadata(bucketName, key);
-			return true;
-		}
-		catch (AmazonS3Exception e) {
-			if (e.getStatusCode() == 404) return false;
-			throw e;
-		}
-	}
-
-	public S3Object getObject(String bucketName, String key) {
-		return getObject(new GetObjectRequest(bucketName, key));
-	}
-
-	public S3Object getObject(GetObjectRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.GetObjectRequest.Builder b = software.amazon.awssdk.services.s3.model.GetObjectRequest.builder().bucket(req.getBucketName()).key(req.getKey()).versionId(req.getVersionId()).overrideConfiguration(ovr());
-			long[] range = req.getRange();
-			if (range != null) b.range("bytes=" + range[0] + "-" + (range.length > 1 && range[1] >= 0 ? String.valueOf(range[1]) : ""));
-			ResponseInputStream<software.amazon.awssdk.services.s3.model.GetObjectResponse> in = c.s3.getObject(b.build());
-			S3Object o = new S3Object();
-			o.setBucketName(req.getBucketName());
-			o.setKey(req.getKey());
-			o.setObjectMetadata(ObjectMetadata.fromHeaders(in.response().sdkHttpResponse().headers()));
-			o.setObjectContent(in);
-			return o;
-		});
-	}
-
-	public PutObjectResult putObject(PutObjectRequest req) {
-		final ObjectMetadata md = req.getMetadata() == null ? new ObjectMetadata() : req.getMetadata();
-		final Meta m = new Meta(md);
-		final InputStream input = req.getInputStream();
-		try {
-			return exec(c -> {
-				software.amazon.awssdk.services.s3.model.PutObjectRequest.Builder b = software.amazon.awssdk.services.s3.model.PutObjectRequest.builder().bucket(req.getBucketName()).key(req.getKey());
-				if (m.contentType != null) b.contentType(m.contentType);
-				if (m.cacheControl != null) b.cacheControl(m.cacheControl);
-				if (m.contentDisposition != null) b.contentDisposition(m.contentDisposition);
-				if (m.contentEncoding != null) b.contentEncoding(m.contentEncoding);
-				if (m.contentLanguage != null) b.contentLanguage(m.contentLanguage);
-				if (m.contentMd5 != null) b.contentMD5(m.contentMd5);
-				if (m.expires != null) b.expires(m.expires);
-				if (m.user != null) b.metadata(m.user);
-				if (m.redirect != null) b.websiteRedirectLocation(m.redirect);
-				String sc = req.getStorageClass() != null ? req.getStorageClass() : m.storageClass;
-				if (sc != null) b.storageClass(sc);
-				if (req.getSSEAwsKeyManagementParams() != null) {
-					b.serverSideEncryption(req.getSSEAwsKeyManagementParams().getEncryption());
-					if (req.getSSEAwsKeyManagementParams().getAwsKmsKeyId() != null) b.ssekmsKeyId(req.getSSEAwsKeyManagementParams().getAwsKmsKeyId());
-				}
-				else {
-					if (m.sse != null) b.serverSideEncryption(m.sse);
-					if (m.kmsKeyId != null) b.ssekmsKeyId(m.kmsKeyId);
-				}
-				Map<String, String> extra = null;
-				if (req.getCannedAcl() != null) b.acl(req.getCannedAcl().toString());
-				else if (req.getAccessControlList() != null) {
-					for (Map.Entry<Permission, String> e: toGrantHeaders(req.getAccessControlList()).entrySet()) {
-						switch (e.getKey()) {
-						case FullControl:
-							b.grantFullControl(e.getValue());
-							break;
-						case Read:
-							b.grantRead(e.getValue());
-							break;
-						case ReadAcp:
-							b.grantReadACP(e.getValue());
-							break;
-						case WriteAcp:
-							b.grantWriteACP(e.getValue());
-							break;
-						case Write:
-							if (extra == null) extra = new LinkedHashMap<String, String>();
-							extra.put(Permission.Write.getHeaderName(), e.getValue());
-							break;
-						}
-					}
-				}
-				b.overrideConfiguration(ovr(extra));
-
-				RequestBody body;
-				if (req.getFile() != null) {
-					body = RequestBody.fromFile(req.getFile());
-				}
-				else if (input == null) {
-					body = RequestBody.empty();
-				}
-				else {
-					Long len = md.getContentLengthOrNull();
-					String ct = m.contentType == null ? "application/octet-stream" : m.contentType;
-					if (len == null) {
-						// unknown length, the content is buffered (as SDK v1 did). The same request can be sent again (S3.write
-						// repeats it after creating a missing bucket), so the buffered content is kept with the request
-						if (req.bufferedContent == null) {
-							if (input.markSupported()) {
-								try {
-									input.reset();
-								}
-								catch (IOException ignore) {
-								}
-							}
-							req.bufferedContent = readAll(input);
-						}
-						body = RequestBody.fromBytes(req.bufferedContent);
-					}
-					else body = RequestBody.fromContentProvider(new StreamProvider(input, req.getRequestClientOptions().getReadLimit(), len.longValue()), len.longValue(), ct);
-				}
-				software.amazon.awssdk.services.s3.model.PutObjectResponse r = c.s3.putObject(b.build(), body);
-				PutObjectResult res = new PutObjectResult();
-				res.setETag(q(r.eTag()));
-				res.setVersionId(r.versionId());
-				res.setMetadata(ObjectMetadata.fromHeaders(r.sdkHttpResponse().headers()));
-				return res;
-			});
-		}
-		finally {
-			// the input stream is not closed here: when the bucket does not exist yet, S3.write sends the same request
-			// again after creating the bucket, and that needs the content again (reset to the mark, like SDK v1)
-		}
-	}
-
-	public CopyObjectResult copyObject(CopyObjectRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.CopyObjectRequest.Builder b = software.amazon.awssdk.services.s3.model.CopyObjectRequest.builder().sourceBucket(req.getSourceBucketName()).sourceKey(req.getSourceKey())
-					.sourceVersionId(req.getSourceVersionId()).destinationBucket(req.getDestinationBucketName()).destinationKey(req.getDestinationKey());
-			ObjectMetadata nm = req.getNewObjectMetadata();
-			String sse = null, kms = null, sc = req.getStorageClass();
-			if (nm != null) {
-				Meta m = new Meta(nm);
-				b.metadataDirective(software.amazon.awssdk.services.s3.model.MetadataDirective.REPLACE);
-				if (m.contentType != null) b.contentType(m.contentType);
-				if (m.cacheControl != null) b.cacheControl(m.cacheControl);
-				if (m.contentDisposition != null) b.contentDisposition(m.contentDisposition);
-				if (m.contentEncoding != null) b.contentEncoding(m.contentEncoding);
-				if (m.contentLanguage != null) b.contentLanguage(m.contentLanguage);
-				if (m.expires != null) b.expires(m.expires);
-				if (m.user != null) b.metadata(m.user);
-				if (m.redirect != null) b.websiteRedirectLocation(m.redirect);
-				sse = m.sse;
-				kms = m.kmsKeyId;
-				if (sc == null) sc = m.storageClass;
-			}
-			if (req.getSSEAwsKeyManagementParams() != null) {
-				sse = req.getSSEAwsKeyManagementParams().getEncryption();
-				if (req.getSSEAwsKeyManagementParams().getAwsKmsKeyId() != null) kms = req.getSSEAwsKeyManagementParams().getAwsKmsKeyId();
-			}
-			if (sse != null) b.serverSideEncryption(sse);
-			if (kms != null) b.ssekmsKeyId(kms);
-			if (sc != null) b.storageClass(sc);
-			Map<String, String> extra = null;
-			if (req.getCannedAccessControlList() != null) b.acl(req.getCannedAccessControlList().toString());
-			else if (req.getAccessControlList() != null) {
-				for (Map.Entry<Permission, String> e: toGrantHeaders(req.getAccessControlList()).entrySet()) {
-					switch (e.getKey()) {
-					case FullControl:
-						b.grantFullControl(e.getValue());
-						break;
-					case Read:
-						b.grantRead(e.getValue());
-						break;
-					case ReadAcp:
-						b.grantReadACP(e.getValue());
-						break;
-					case WriteAcp:
-						b.grantWriteACP(e.getValue());
-						break;
-					case Write:
-						if (extra == null) extra = new LinkedHashMap<String, String>();
-						extra.put(Permission.Write.getHeaderName(), e.getValue());
-						break;
-					}
-				}
-			}
-			b.overrideConfiguration(ovr(extra));
-			software.amazon.awssdk.services.s3.model.CopyObjectResponse r = c.s3.copyObject(b.build());
-			CopyObjectResult res = new CopyObjectResult();
-			if (r.copyObjectResult() != null) {
-				res.setETag(q(r.copyObjectResult().eTag()));
-				res.setLastModifiedDate(toDate(r.copyObjectResult().lastModified()));
-			}
-			res.setVersionId(r.versionId());
-			return res;
-		});
-	}
-
-	public void deleteObject(String bucketName, String key) {
-		exec(c -> c.s3.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder().bucket(bucketName).key(key).overrideConfiguration(ovr()).build()));
-	}
-
-	public void deleteVersion(String bucketName, String key, String versionId) {
-		exec(c -> c.s3.deleteObject(software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder().bucket(bucketName).key(key).versionId(versionId).overrideConfiguration(ovr()).build()));
-	}
-
-	/**
-	 * deletes the keys with one DeleteObjects request, throws a {@link MultiObjectDeleteException} when one of them
-	 * could not be deleted (like SDK v1)
-	 */
-	public DeleteObjectsResult deleteObjects(DeleteObjectsRequest req) {
-		software.amazon.awssdk.services.s3.model.DeleteObjectsResponse r = exec(c -> {
-			List<software.amazon.awssdk.services.s3.model.ObjectIdentifier> ids = new ArrayList<software.amazon.awssdk.services.s3.model.ObjectIdentifier>();
-			for (KeyVersion kv: req.getKeys()) {
-				ids.add(software.amazon.awssdk.services.s3.model.ObjectIdentifier.builder().key(kv.getKey()).versionId(kv.getVersion()).build());
-			}
-			return c.s3.deleteObjects(software.amazon.awssdk.services.s3.model.DeleteObjectsRequest.builder().bucket(req.getBucketName())
-					.delete(software.amazon.awssdk.services.s3.model.Delete.builder().objects(ids).quiet(req.getQuiet()).build()).overrideConfiguration(ovr()).build());
-		});
-		List<DeleteObjectsResult.DeletedObject> deleted = new ArrayList<DeleteObjectsResult.DeletedObject>();
-		for (software.amazon.awssdk.services.s3.model.DeletedObject d: r.deleted()) {
-			deleted.add(new DeleteObjectsResult.DeletedObject(d.key(), d.versionId(), Boolean.TRUE.equals(d.deleteMarker()), d.deleteMarkerVersionId()));
-		}
-		if (!r.errors().isEmpty()) {
-			List<MultiObjectDeleteException.DeleteError> errors = new ArrayList<MultiObjectDeleteException.DeleteError>();
-			for (software.amazon.awssdk.services.s3.model.S3Error e: r.errors()) {
-				errors.add(new MultiObjectDeleteException.DeleteError(e.key(), e.versionId(), e.code(), e.message()));
-			}
-			MultiObjectDeleteException mode = new MultiObjectDeleteException(errors, deleted);
-			mode.setStatusCode(r.sdkHttpResponse().statusCode());
-			throw mode;
-		}
-		return new DeleteObjectsResult(deleted);
-	}
-
-	public InitiateMultipartUploadResult initiateMultipartUpload(InitiateMultipartUploadRequest req) {
-		return exec(c -> {
-			Meta m = new Meta(req.getObjectMetadata());
-			software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest.Builder b = software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest.builder().bucket(req.getBucketName()).key(req.getKey());
-			if (m.contentType != null) b.contentType(m.contentType);
-			if (m.cacheControl != null) b.cacheControl(m.cacheControl);
-			if (m.contentDisposition != null) b.contentDisposition(m.contentDisposition);
-			if (m.contentEncoding != null) b.contentEncoding(m.contentEncoding);
-			if (m.contentLanguage != null) b.contentLanguage(m.contentLanguage);
-			if (m.expires != null) b.expires(m.expires);
-			if (m.user != null) b.metadata(m.user);
-			if (m.redirect != null) b.websiteRedirectLocation(m.redirect);
-			String sc = req.getStorageClass() != null ? req.getStorageClass() : m.storageClass;
-			if (sc != null) b.storageClass(sc);
-			if (req.getSSEAwsKeyManagementParams() != null) {
-				b.serverSideEncryption(req.getSSEAwsKeyManagementParams().getEncryption());
-				if (req.getSSEAwsKeyManagementParams().getAwsKmsKeyId() != null) b.ssekmsKeyId(req.getSSEAwsKeyManagementParams().getAwsKmsKeyId());
-			}
-			else {
-				if (m.sse != null) b.serverSideEncryption(m.sse);
-				if (m.kmsKeyId != null) b.ssekmsKeyId(m.kmsKeyId);
-			}
-			Map<String, String> extra = null;
-			if (req.getCannedACL() != null) b.acl(req.getCannedACL().toString());
-			else if (req.getAccessControlList() != null) {
-				for (Map.Entry<Permission, String> e: toGrantHeaders(req.getAccessControlList()).entrySet()) {
-					switch (e.getKey()) {
-					case FullControl:
-						b.grantFullControl(e.getValue());
-						break;
-					case Read:
-						b.grantRead(e.getValue());
-						break;
-					case ReadAcp:
-						b.grantReadACP(e.getValue());
-						break;
-					case WriteAcp:
-						b.grantWriteACP(e.getValue());
-						break;
-					case Write:
-						if (extra == null) extra = new LinkedHashMap<String, String>();
-						extra.put(Permission.Write.getHeaderName(), e.getValue());
-						break;
-					}
-				}
-			}
-			b.overrideConfiguration(ovr(extra));
-			software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse r = c.s3.createMultipartUpload(b.build());
-			InitiateMultipartUploadResult res = new InitiateMultipartUploadResult();
-			res.setBucketName(r.bucket() == null ? req.getBucketName() : r.bucket());
-			res.setKey(r.key() == null ? req.getKey() : r.key());
-			res.setUploadId(r.uploadId());
-			return res;
-		});
-	}
-
-	public UploadPartResult uploadPart(UploadPartRequest req) {
-		final InputStream input = req.getInputStream();
-		try {
-			return exec(c -> {
-				software.amazon.awssdk.services.s3.model.UploadPartRequest.Builder b = software.amazon.awssdk.services.s3.model.UploadPartRequest.builder().bucket(req.getBucketName()).key(req.getKey()).uploadId(req.getUploadId())
-						.partNumber(req.getPartNumber()).contentLength(req.getPartSize()).overrideConfiguration(ovr());
-				if (req.getMd5Digest() != null) b.contentMD5(req.getMd5Digest());
-				RequestBody body;
-				if (req.getFile() != null) {
-					body = RequestBody.fromContentProvider(new FileSectionProvider(req.getFile(), req.getFileOffset(), req.getPartSize()), req.getPartSize(), "application/octet-stream");
-				}
-				else {
-					body = RequestBody.fromContentProvider(new StreamProvider(input, 128 * 1024 + 1, req.getPartSize()), req.getPartSize(), "application/octet-stream");
-				}
-				software.amazon.awssdk.services.s3.model.UploadPartResponse r = c.s3.uploadPart(b.build(), body);
-				UploadPartResult res = new UploadPartResult();
-				res.setPartNumber(req.getPartNumber());
-				res.setETag(q(r.eTag()));
-				return res;
-			});
-		}
-		finally {
-			// like SDK v1: a stream is closed after its last part
-			if (input != null && req.isLastPart()) {
-				try {
-					input.close();
-				}
-				catch (IOException ignore) {
-				}
-			}
-		}
-	}
-
-	public CopyPartResult copyPart(CopyPartRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.UploadPartCopyRequest.Builder b = software.amazon.awssdk.services.s3.model.UploadPartCopyRequest.builder().sourceBucket(req.getSourceBucketName()).sourceKey(req.getSourceKey())
-					.sourceVersionId(req.getSourceVersionId()).destinationBucket(req.getDestinationBucketName()).destinationKey(req.getDestinationKey()).uploadId(req.getUploadId())
-					.partNumber(req.getPartNumber()).overrideConfiguration(ovr());
-			if (req.getFirstByte() != null && req.getLastByte() != null) b.copySourceRange("bytes=" + req.getFirstByte() + "-" + req.getLastByte());
-			if (req.getMatchingETagConstraint() != null) b.copySourceIfMatch(req.getMatchingETagConstraint());
-			software.amazon.awssdk.services.s3.model.UploadPartCopyResponse r = c.s3.uploadPartCopy(b.build());
-			CopyPartResult res = new CopyPartResult();
-			res.setPartNumber(req.getPartNumber());
-			if (r.copyPartResult() != null) {
-				res.setETag(q(r.copyPartResult().eTag()));
-				res.setLastModifiedDate(toDate(r.copyPartResult().lastModified()));
-			}
-			return res;
-		});
-	}
-
-	public CompleteMultipartUploadResult completeMultipartUpload(CompleteMultipartUploadRequest req) {
-		return exec(c -> {
-			List<PartETag> parts = new ArrayList<PartETag>(req.getPartETags());
-			// S3 needs the parts in ascending order (SDK v1 sorted them as well)
-			Collections.sort(parts, new Comparator<PartETag>() {
-				@Override
-				public int compare(PartETag a, PartETag b) {
-					return Integer.compare(a.getPartNumber(), b.getPartNumber());
-				}
-			});
-			List<software.amazon.awssdk.services.s3.model.CompletedPart> completed = new ArrayList<software.amazon.awssdk.services.s3.model.CompletedPart>();
-			for (PartETag p: parts) {
-				completed.add(software.amazon.awssdk.services.s3.model.CompletedPart.builder().partNumber(p.getPartNumber()).eTag(p.getETag()).build());
-			}
-			software.amazon.awssdk.services.s3.model.CompleteMultipartUploadResponse r = c.s3.completeMultipartUpload(software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest.builder().bucket(req.getBucketName()).key(req.getKey())
-					.uploadId(req.getUploadId()).multipartUpload(software.amazon.awssdk.services.s3.model.CompletedMultipartUpload.builder().parts(completed).build()).overrideConfiguration(ovr()).build());
-			CompleteMultipartUploadResult res = new CompleteMultipartUploadResult();
-			res.setBucketName(r.bucket() == null ? req.getBucketName() : r.bucket());
-			res.setKey(r.key() == null ? req.getKey() : r.key());
-			res.setLocation(r.location());
-			res.setETag(q(r.eTag()));
-			res.setVersionId(r.versionId());
-			return res;
-		});
-	}
-
-	public void abortMultipartUpload(AbortMultipartUploadRequest req) {
-		exec(c -> c.s3.abortMultipartUpload(software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest.builder().bucket(req.getBucketName()).key(req.getKey()).uploadId(req.getUploadId())
-				.overrideConfiguration(ovr()).build()));
-	}
-
-	public MultipartUploadListing listMultipartUploads(ListMultipartUploadsRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.ListMultipartUploadsRequest.Builder b = software.amazon.awssdk.services.s3.model.ListMultipartUploadsRequest.builder().bucket(req.getBucketName()).overrideConfiguration(ovr());
-			if (req.getPrefix() != null) b.prefix(req.getPrefix());
-			if (req.getKeyMarker() != null) b.keyMarker(req.getKeyMarker());
-			if (req.getUploadIdMarker() != null) b.uploadIdMarker(req.getUploadIdMarker());
-			if (req.getMaxUploads() != null) b.maxUploads(req.getMaxUploads());
-			if (req.getDelimiter() != null) b.delimiter(req.getDelimiter());
-			software.amazon.awssdk.services.s3.model.ListMultipartUploadsResponse r = c.s3.listMultipartUploads(b.build());
-			MultipartUploadListing l = new MultipartUploadListing();
-			l.setBucketName(req.getBucketName());
-			l.setPrefix(req.getPrefix());
-			l.setKeyMarker(req.getKeyMarker());
-			l.setUploadIdMarker(req.getUploadIdMarker());
-			l.setNextKeyMarker(r.nextKeyMarker());
-			l.setNextUploadIdMarker(r.nextUploadIdMarker());
-			l.setTruncated(Boolean.TRUE.equals(r.isTruncated()));
-			for (software.amazon.awssdk.services.s3.model.MultipartUpload u: r.uploads()) {
-				MultipartUpload mu = new MultipartUpload();
-				mu.setKey(u.key());
-				mu.setUploadId(u.uploadId());
-				mu.setOwner(toOwner(u.owner()));
-				mu.setInitiator(toOwner(u.initiator()));
-				mu.setStorageClass(u.storageClassAsString());
-				mu.setInitiated(toDate(u.initiated()));
-				l.getMultipartUploads().add(mu);
-			}
-			for (software.amazon.awssdk.services.s3.model.CommonPrefix cp: r.commonPrefixes()) {
-				l.getCommonPrefixes().add(cp.prefix());
-			}
-			return l;
-		});
-	}
-
-	public PartListing listParts(ListPartsRequest req) {
-		return exec(c -> {
-			software.amazon.awssdk.services.s3.model.ListPartsRequest.Builder b = software.amazon.awssdk.services.s3.model.ListPartsRequest.builder().bucket(req.getBucketName()).key(req.getKey()).uploadId(req.getUploadId()).overrideConfiguration(ovr());
-			if (req.getPartNumberMarker() != null) b.partNumberMarker(req.getPartNumberMarker());
-			if (req.getMaxParts() != null) b.maxParts(req.getMaxParts());
-			software.amazon.awssdk.services.s3.model.ListPartsResponse r = c.s3.listParts(b.build());
-			PartListing l = new PartListing();
-			l.setBucketName(req.getBucketName());
-			l.setKey(req.getKey());
-			l.setUploadId(req.getUploadId());
-			l.setTruncated(Boolean.TRUE.equals(r.isTruncated()));
-			l.setOwner(toOwner(r.owner()));
-			l.setInitiator(toOwner(r.initiator()));
-			l.setStorageClass(r.storageClassAsString());
-			l.setNextPartNumberMarker(r.nextPartNumberMarker());
-			for (software.amazon.awssdk.services.s3.model.Part p: r.parts()) {
-				PartSummary ps = new PartSummary();
-				ps.setPartNumber(p.partNumber() == null ? 0 : p.partNumber().intValue());
-				ps.setLastModified(toDate(p.lastModified()));
-				ps.setETag(q(p.eTag()));
-				ps.setSize(p.size() == null ? 0 : p.size().longValue());
-				l.getParts().add(ps);
-			}
-			return l;
-		});
-	}
-
 	/////////////////////////////////// presigned URLs ///////////////////////////////////
 
-	public URL generatePresignedUrl(String bucketName, String key, Date expiration) {
-		GeneratePresignedUrlRequest req = new GeneratePresignedUrlRequest(bucketName, key);
-		req.setExpiration(expiration);
-		return generatePresignedUrl(req);
-	}
-
 	/**
-	 * Presigns a request (query string authentication, SigV4) the same way SDK v1 did: the headers set here (content
-	 * type, content md5, server side encryption and the custom headers) are signed and must be sent with the request,
-	 * the parameters (version, response header overrides, custom parameters) are part of the URL.
+	 * Presigns a request (query string authentication, SigV4) the same way SDK v1 did: the headers passed are signed and
+	 * must be sent with the request, the parameters (version, response header overrides, custom parameters) are part of
+	 * the URL.
 	 */
-	public URL generatePresignedUrl(GeneratePresignedUrlRequest req) {
+	public URL presign(SdkHttpMethod method, String bucket, String key, Date expiration, Map<String, String> headers, Map<String, String> parameters) {
+		long now = System.currentTimeMillis();
+		if (expiration == null) expiration = new Date(now + DEFAULT_PRESIGN_EXPIRATION);
 		try {
-			long now = System.currentTimeMillis();
-			Date expiration = req.getExpiration() != null ? req.getExpiration() : new Date(now + DEFAULT_PRESIGN_EXPIRATION);
-			String bucket = req.getBucketName();
-			String key = req.getKey();
-
 			URI base = isCustomHost() ? customEndpoint() : URI.create((Boolean.FALSE.equals(ssl) ? "http" : "https") + "://" + awsEndpointHost());
 			String baseHost = base.getHost();
 			boolean virtual = bucket != null && !bucket.isEmpty() && !isPathStyle() && isDnsBucketName(bucket) && !isIPv4(baseHost);
@@ -1548,37 +667,19 @@ public class AmazonS3Client {
 				String k = key.startsWith("/") ? key.substring(1) : key;
 				path.append(SdkHttpUtils.urlEncodeIgnoreSlashes(k));
 			}
-
-			SdkHttpFullRequest.Builder rb = SdkHttpFullRequest.builder().method(SdkHttpMethod.fromValue(req.getMethod().name())).protocol(base.getScheme())
-					.host(virtual ? bucket + "." + baseHost : baseHost).encodedPath(path.toString());
+			SdkHttpFullRequest.Builder rb = SdkHttpFullRequest.builder().method(method).protocol(base.getScheme()).host(virtual ? bucket + "." + baseHost : baseHost)
+					.encodedPath(path.toString());
 			if (base.getPort() != -1) rb.port(base.getPort());
-
-			if (req.getVersionId() != null) rb.appendRawQueryParameter("versionId", req.getVersionId());
-			for (Map.Entry<String, String> e: req.getRequestParameters().entrySet()) {
-				rb.appendRawQueryParameter(e.getKey(), e.getValue());
-			}
-
-			if (req.getContentType() != null) rb.putHeader(Headers.CONTENT_TYPE, req.getContentType());
-			if (req.getContentMd5() != null) rb.putHeader(Headers.CONTENT_MD5, req.getContentMd5());
-			SSECustomerKey sseKey = req.getSSECustomerKey();
-			if (sseKey != null) {
-				if (sseKey.getAlgorithm() != null) rb.putHeader(Headers.SERVER_SIDE_ENCRYPTION_CUSTOMER_ALGORITHM, sseKey.getAlgorithm());
-				rb.putHeader(Headers.SERVER_SIDE_ENCRYPTION_CUSTOMER_KEY, sseKey.getKey());
-				String md5 = sseKey.getMd5();
-				if (md5 == null) md5 = Base64.getEncoder().encodeToString(MessageDigest.getInstance("MD5").digest(Base64.getDecoder().decode(sseKey.getKey())));
-				rb.putHeader(Headers.SERVER_SIDE_ENCRYPTION_CUSTOMER_KEY_MD5, md5);
-			}
-			if (req.getSSEAlgorithm() != null) rb.putHeader(Headers.SERVER_SIDE_ENCRYPTION, req.getSSEAlgorithm().getAlgorithm());
-			if (req.getKmsCmkId() != null) rb.putHeader(Headers.SERVER_SIDE_ENCRYPTION_AWS_KMS_KEYID, req.getKmsCmkId());
-			for (Map.Entry<String, String> e: req.getCustomRequestHeaders().entrySet()) {
-				rb.putHeader(e.getKey(), e.getValue());
-			}
-			if (req.getResponseHeaders() != null) {
-				for (Map.Entry<String, String> e: req.getResponseHeaders().toParameters().entrySet()) {
+			if (parameters != null) {
+				for (Map.Entry<String, String> e: parameters.entrySet()) {
 					rb.appendRawQueryParameter(e.getKey(), e.getValue());
 				}
 			}
-
+			if (headers != null) {
+				for (Map.Entry<String, String> e: headers.entrySet()) {
+					rb.putHeader(e.getKey(), e.getValue());
+				}
+			}
 			String signingRegion = region == null ? US_EAST_1 : S3.toString(region);
 			long seconds = (expiration.getTime() - now) / 1000L;
 			AwsCredentials creds = credentialsProvider().resolveCredentials();
@@ -1590,21 +691,21 @@ public class AmazonS3Client {
 					.putProperty(AwsV4FamilyHttpSigner.NORMALIZE_PATH, false).putProperty(AwsV4FamilyHttpSigner.PAYLOAD_SIGNING_ENABLED, false));
 			return signed.request().getUri().toURL();
 		}
-		catch (AmazonClientException e) {
-			throw e;
+		catch (SdkException e) {
+			throw normalize(e);
 		}
 		catch (RuntimeException e) {
-			throw convert(new org.lucee.extension.resource.s3.model.SdkClientException(e.getMessage(), e));
+			throw SdkClientException.create(e.getMessage(), e);
 		}
 		catch (Exception e) {
-			throw new org.lucee.extension.resource.s3.model.SdkClientException(e.getMessage(), e);
+			throw SdkClientException.create(e.getMessage(), e);
 		}
 	}
 
 	/**
 	 * a bucket name that can be used as host name (virtual host style), see BucketNameUtils.isDNSBucketName of SDK v1
 	 */
-	static boolean isDnsBucketName(String name) {
+	public static boolean isDnsBucketName(String name) {
 		if (name == null || name.length() < 3 || name.length() > 63) return false;
 		if (isIPv4(name)) return false;
 		char prev = 0;
@@ -1639,7 +740,21 @@ public class AmazonS3Client {
 
 	/////////////////////////////////// request bodies ///////////////////////////////////
 
-	private static byte[] readAll(InputStream in) {
+	/**
+	 * the content of a request from a stream the caller owns, see StreamProvider
+	 */
+	public static RequestBody streamBody(InputStream in, int readLimit, long length, String contentType) {
+		return RequestBody.fromContentProvider(new StreamProvider(in, readLimit, length), length, contentType);
+	}
+
+	/**
+	 * a section of a file as content of a request (a part of a multipart upload)
+	 */
+	public static RequestBody fileSectionBody(File file, long offset, long length) {
+		return RequestBody.fromContentProvider(new FileSectionProvider(file, offset, length), length, "application/octet-stream");
+	}
+
+	public static byte[] readAll(InputStream in) {
 		try {
 			ByteArrayOutputStream baos = new ByteArrayOutputStream();
 			byte[] buffer = new byte[8192];
@@ -1857,7 +972,7 @@ public class AmazonS3Client {
 			}
 			catch (Exception e) {
 				if (log != null) log.error("S3", e);
-				throw new AmazonS3Exception("failed to invalidate client", e);
+				throw SdkClientException.create("failed to invalidate client", e);
 			}
 			client = fresh;
 			retire(failed, log);
