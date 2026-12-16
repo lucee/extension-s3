@@ -169,10 +169,10 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 			it( title="a SdkClientException caused by a shut down pool is retried, other failures are not", body=function() {
 				var cl = providerClassLoader();
-				var sdkEx = cl.loadClass( "com.amazonaws.SdkClientException" );
+				var sdkEx = cl.loadClass( "org.lucee.extension.resource.s3.model.SdkClientException" );
 				// RequestAbortedException is loaded by the class loader of HttpClient (the Apache client inside the AWS SDK client)
 				var inner = innerClient( getClient( "ldev7004-" & createUUID(), "http://127.0.0.1:1", 0, {} ) );
-				var apacheClient = fieldValue( fieldValue( fieldValue( inner, "client" ), "httpClient" ), "delegate" );
+				var apacheClient = fieldValue( fieldValue( fieldValue( inner, "http" ), "httpClient" ), "delegate" );
 				var aborted = apacheClient.getClass().getClassLoader().loadClass( "org.apache.http.impl.execchain.RequestAbortedException" );
 				var ise = createObject( "java", "java.lang.IllegalStateException" ).init( "Connection pool shut down" );
 				var stringThrowable = javaCast( "java.lang.Class[]", [ cl.loadClass( "java.lang.String" ), cl.loadClass( "java.lang.Throwable" ) ] );
@@ -226,7 +226,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			javaCast( "long", arguments.liveTimeout ), createObject( "java", "java.lang.Boolean" ).TRUE, createObject( "java", "java.lang.Boolean" ).FALSE, httpPool, getPageContext().getConfig().getLog( "application" ) ] ) );
 	}
 
-	/** the inner com.amazonaws.services.s3.AmazonS3 of the wrapper */
+	/** the inner client (AmazonS3Client$Inner: the SDK client and its HTTP client) of the wrapper */
 	private function innerClient( required wrapper ) {
 		var f = clientClass().getDeclaredField( "client" );
 		f.setAccessible( true );
@@ -262,7 +262,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 	}
 
 	private numeric function busyConnections( required inner ) {
-		return invokeStatic( "busyConnections", [ providerClassLoader().loadClass( "com.amazonaws.services.s3.AmazonS3" ) ], [ arguments.inner ] );
+		return invokeStatic( "busyConnections", [ providerClassLoader().loadClass( "org.lucee.extension.resource.s3.AmazonS3Client$Inner" ) ], [ arguments.inner ] );
 	}
 
 	private boolean function isPoolShutdown( required ex ) {

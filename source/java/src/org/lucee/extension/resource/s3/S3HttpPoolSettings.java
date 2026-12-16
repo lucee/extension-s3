@@ -95,6 +95,8 @@ public class S3HttpPoolSettings {
 	public ApacheHttpClient.Builder apply(ApacheHttpClient.Builder builder) {
 		builder.maxConnections(getEffectiveMaxConnections());
 		builder.connectionTimeout(Duration.ofMillis(getEffectiveConnectionTimeout()));
+		// like SDK v1, which used the connection timeout as the time to wait for a connection from the pool as well
+		builder.connectionAcquisitionTimeout(Duration.ofMillis(getEffectiveConnectionTimeout()));
 		builder.socketTimeout(Duration.ofMillis(getEffectiveSocketTimeout()));
 		builder.connectionMaxIdleTime(Duration.ofMillis(getEffectiveConnectionMaxIdleMillis()));
 		return builder;

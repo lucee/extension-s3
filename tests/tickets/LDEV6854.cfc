@@ -152,8 +152,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 	}
 
 	/**
-	 * loads the s3 settings like the extension does for an application and applies the pool settings to a
-	 * com.amazonaws.ClientConfiguration, the classes of the extension are loaded by the class loader of its resource provider
+	 * loads the s3 settings like the extension does for an application, the pool settings are in the returned
+	 * S3HttpPoolSettings (SDK v2 has no com.amazonaws.ClientConfiguration anymore), the classes of the extension
+	 * are loaded by the class loader of its resource provider
 	 */
 	private function clientConfig( required struct settings ) {
 		var cl = "";
@@ -167,10 +168,13 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		var cls = cl.loadClass( "org.lucee.extension.resource.s3.S3Properties" );
 		var types = javaCast( "java.lang.Class[]", [ cl.loadClass( "lucee.runtime.PageContext" ), cl.loadClass( "lucee.runtime.type.Struct" ), cl.loadClass( "java.lang.String" ) ] );
 		var props = cls.getMethod( "load", types ).invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ getPageContext(), { s3: arguments.settings }, "" ] ) );
-		var configClass = cl.loadClass( "com.amazonaws.ClientConfiguration" );
-		var config = configClass.getConstructor( javaCast( "java.lang.Class[]", [] ) ).newInstance( javaCast( "java.lang.Object[]", [] ) );
 		var pool = props.getHttpPool();
-		pool.getClass().getMethod( "apply", javaCast( "java.lang.Class[]", [ configClass ] ) ).invoke( pool, javaCast( "java.lang.Object[]", [ config ] ) );
-		return config;
+		// the values the HTTP client is built with, a setting that is not set keeps the default of 2.x
+		return {
+			getMaxConnections: function() { return pool.getEffectiveMaxConnections(); },
+			getConnectionTimeout: function() { return pool.getEffectiveConnectionTimeout(); },
+			getSocketTimeout: function() { return pool.getEffectiveSocketTimeout(); },
+			getConnectionMaxIdleMillis: function() { return pool.getEffectiveConnectionMaxIdleMillis(); }
+		};
 	}
 }

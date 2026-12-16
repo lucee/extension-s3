@@ -227,6 +227,11 @@ public class AmazonS3Client {
 			this.http = http;
 		}
 
+		/** same as close(), the name the tests of LDEV-7004 use */
+		public void shutdown() {
+			close();
+		}
+
 		void close() {
 			try {
 				s3.close();
