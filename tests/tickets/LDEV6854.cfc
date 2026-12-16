@@ -189,12 +189,12 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		var props = cls.getMethod( "load", types ).invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ getPageContext(), { s3: arguments.settings }, "" ] ) );
 		var pool = props.getHttpPool();
 		// the values the HTTP client is built with, a setting that is not set keeps the default of 2.x
-		return {
+			return {
 			getMaxConnections: function() { return pool.getEffectiveMaxConnections(); },
 			getConnectionTimeout: function() { return pool.getEffectiveConnectionTimeout(); },
 			getSocketTimeout: function() { return pool.getEffectiveSocketTimeout(); },
 			getConnectionMaxIdleMillis: function() { return pool.getEffectiveConnectionMaxIdleMillis(); }
-		};
+			};
 	}
 
 	/**
@@ -218,18 +218,31 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		var key = "pooltest-" & createUUID();
 		var wrapper = get.invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ key, "secret", "http://127.0.0.1:1", region,
 			javaCast( "long", 600000 ), createObject( "java", "java.lang.Boolean" ).TRUE, createObject( "java", "java.lang.Boolean" ).FALSE, httpPool, getPageContext().getConfig().getLog( "application" ) ] ) );
-		var http = fieldValue( fieldValue( wrapper, "client" ), "http" );
-		var requestConfig = fieldValue( http, "requestConfig" );
-		var cm = fieldValue( http, "httpClient" ).getHttpClientConnectionManager();
-		var idleKey = cl.loadClass( "software.amazon.awssdk.http.SdkHttpConfigurationOption" ).getField( "CONNECTION_MAX_IDLE_TIMEOUT" ).get( javaCast( "null", "" ) );
-		var idle = fieldValue( http, "resolvedOptions" ).get( idleKey );
-		return {
+		try {
+			var http = fieldValue( fieldValue( wrapper, "client" ), "http" );
+			var requestConfig = fieldValue( http, "requestConfig" );
+			var cm = fieldValue( http, "httpClient" ).getHttpClientConnectionManager();
+			var idleKey = cl.loadClass( "software.amazon.awssdk.http.SdkHttpConfigurationOption" ).getField( "CONNECTION_MAX_IDLE_TIMEOUT" ).get( javaCast( "null", "" ) );
+			var idle = fieldValue( http, "resolvedOptions" ).get( idleKey );
+			return {
 			maxConnections: cm.getMaxTotal(),
 			connectionTimeout: requestConfig.connectionTimeout().toMillis(),
 			connectionAcquisitionTimeout: requestConfig.connectionAcquireTimeout().toMillis(),
 			socketTimeout: requestConfig.socketTimeout().toMillis(),
 			connectionMaxIdleMillis: idle.toMillis()
-		};
+			};
+		}
+		finally {
+			// the client is shut down and removed from the static pool, so the test leaves nothing behind
+			wrapper.shutdown();
+			var poolField = cl.loadClass( "org.lucee.extension.resource.s3.AmazonS3Client" ).getDeclaredField( "pool" );
+			poolField.setAccessible( true );
+			var pool = poolField.get( javaCast( "null", "" ) );
+			var it = pool.values().iterator();
+			while ( it.hasNext() ) {
+				if ( it.next().equals( wrapper ) ) it.remove();
+			}
+		}
 	}
 
 	private function providerClassLoader() {
