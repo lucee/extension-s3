@@ -1,6 +1,8 @@
 package org.lucee.extension.resource.s3;
 
-import com.amazonaws.ClientConfiguration;
+import java.time.Duration;
+
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.util.Util;
@@ -12,7 +14,7 @@ import lucee.runtime.type.Struct;
 public class S3HttpPoolSettings {
 
 	/** AWS SDK default; kept for reference. */
-	public static final int SDK_DEFAULT_MAX_CONNECTIONS = ClientConfiguration.DEFAULT_MAX_CONNECTIONS;
+	public static final int SDK_DEFAULT_MAX_CONNECTIONS = 50;
 	/** Used when [pool.maxConnections] is not configured (extension default is 128; AWS SDK default is 50). */
 	public static final int DEFAULT_MAX_CONNECTIONS = 128;
 	public static final double DEFAULT_WARN_UTILIZATION = 0.8D;
@@ -67,11 +69,37 @@ public class S3HttpPoolSettings {
 		return maxConnections != null ? maxConnections.intValue() : DEFAULT_MAX_CONNECTIONS;
 	}
 
-	public void apply(ClientConfiguration config) {
-		config.setMaxConnections(getEffectiveMaxConnections());
-		if (connectionTimeout != null) config.setConnectionTimeout(connectionTimeout.intValue());
-		if (socketTimeout != null) config.setSocketTimeout(socketTimeout.intValue());
-		if (connectionMaxIdleMillis != null) config.setConnectionMaxIdleMillis(connectionMaxIdleMillis.longValue());
+	/** used when [pool.connectionTimeout] is not configured (ms), the same as in 2.x (AWS SDK v1 default) */
+	public static final int DEFAULT_CONNECTION_TIMEOUT = 10_000;
+	/** used when [pool.socketTimeout] is not configured (ms), the same as in 2.x (AWS SDK v1 default) */
+	public static final int DEFAULT_SOCKET_TIMEOUT = 50_000;
+	/** used when [pool.connectionMaxIdleMillis] is not configured (ms), the same as in 2.x (AWS SDK v1 default) */
+	public static final long DEFAULT_CONNECTION_MAX_IDLE_MILLIS = 60_000L;
+
+	public int getEffectiveConnectionTimeout() {
+		return connectionTimeout != null ? connectionTimeout.intValue() : DEFAULT_CONNECTION_TIMEOUT;
+	}
+
+	public int getEffectiveSocketTimeout() {
+		return socketTimeout != null ? socketTimeout.intValue() : DEFAULT_SOCKET_TIMEOUT;
+	}
+
+	public long getEffectiveConnectionMaxIdleMillis() {
+		return connectionMaxIdleMillis != null ? connectionMaxIdleMillis.longValue() : DEFAULT_CONNECTION_MAX_IDLE_MILLIS;
+	}
+
+	/**
+	 * applies the pool settings to the HTTP client of the AWS SDK v2. Settings that are not configured
+	 * keep the values 2.x used (AWS SDK v1 defaults), the SDK v2 defaults are different.
+	 */
+	public ApacheHttpClient.Builder apply(ApacheHttpClient.Builder builder) {
+		builder.maxConnections(getEffectiveMaxConnections());
+		builder.connectionTimeout(Duration.ofMillis(getEffectiveConnectionTimeout()));
+		// like SDK v1, which used the connection timeout as the time to wait for a connection from the pool as well
+		builder.connectionAcquisitionTimeout(Duration.ofMillis(getEffectiveConnectionTimeout()));
+		builder.socketTimeout(Duration.ofMillis(getEffectiveSocketTimeout()));
+		builder.connectionMaxIdleTime(Duration.ofMillis(getEffectiveConnectionMaxIdleMillis()));
+		return builder;
 	}
 
 	public String toCacheKey() {

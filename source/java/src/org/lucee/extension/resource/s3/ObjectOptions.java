@@ -3,12 +3,16 @@ package org.lucee.extension.resource.s3;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
-import com.amazonaws.services.s3.Headers;
-import com.amazonaws.services.s3.model.CopyObjectRequest;
-import com.amazonaws.services.s3.model.InitiateMultipartUploadRequest;
-import com.amazonaws.services.s3.model.ObjectMetadata;
-import com.amazonaws.services.s3.model.PutObjectRequest;
+import org.lucee.extension.resource.s3.info.MetaDataStructs;
+
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.MetadataDirective;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+
 
 /**
  * Optional properties for an object that is written or copied: user metadata, the standard HTTP
@@ -137,62 +141,144 @@ public final class ObjectOptions {
 	}
 
 	/**
-	 * Applies the metadata defined to the metadata of an object that is written. Whatever is not
-	 * defined is not touched.
+	 * the user metadata as it is sent (case insensitive, as SDK v1 kept it)
 	 */
-	public void applyTo(ObjectMetadata md) {
-		if (userMetadata != null) {
-			for (Map.Entry<String, String> e: userMetadata.entrySet()) {
-				md.addUserMetadata(e.getKey(), e.getValue());
-			}
-		}
-		if (contentType != null) md.setContentType(contentType);
-		if (cacheControl != null) md.setCacheControl(cacheControl);
-		if (contentDisposition != null) md.setContentDisposition(contentDisposition);
-		if (contentEncoding != null) md.setContentEncoding(contentEncoding);
-		if (contentLanguage != null) md.setContentLanguage(contentLanguage);
-		if (expires != null) md.setHttpExpiresDate(expires);
+	private Map<String, String> userMetadataToSend(Map<String, String> base) {
+		if (userMetadata == null && base == null) return null;
+		Map<String, String> map = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+		if (base != null) map.putAll(base);
+		if (userMetadata != null) map.putAll(userMetadata);
+		return map;
 	}
 
-	public void applyTo(PutObjectRequest por) {
-		if (storageClass != null) por.setStorageClass(storageClass);
+	public void applyTo(PutObjectRequest.Builder b) {
+		Map<String, String> um = userMetadataToSend(null);
+		if (um != null) b.metadata(um);
+		if (contentType != null) b.contentType(contentType);
+		if (cacheControl != null) b.cacheControl(cacheControl);
+		if (contentDisposition != null) b.contentDisposition(contentDisposition);
+		if (contentEncoding != null) b.contentEncoding(contentEncoding);
+		if (contentLanguage != null) b.contentLanguage(contentLanguage);
+		if (expires != null) b.expires(expires.toInstant());
+		if (storageClass != null) b.storageClass(storageClass);
 	}
 
-	public void applyTo(InitiateMultipartUploadRequest request) {
-		if (storageClass != null) request.withStorageClass(storageClass);
-	}
-
-	public void applyTo(CopyObjectRequest cor) {
-		if (storageClass != null) cor.setStorageClass(storageClass);
-		if (sourceVersionId != null) cor.setSourceVersionId(sourceVersionId);
+	public void applyTo(CreateMultipartUploadRequest.Builder b) {
+		Map<String, String> um = userMetadataToSend(null);
+		if (um != null) b.metadata(um);
+		if (contentType != null) b.contentType(contentType);
+		if (cacheControl != null) b.cacheControl(cacheControl);
+		if (contentDisposition != null) b.contentDisposition(contentDisposition);
+		if (contentEncoding != null) b.contentEncoding(contentEncoding);
+		if (contentLanguage != null) b.contentLanguage(contentLanguage);
+		if (expires != null) b.expires(expires.toInstant());
+		if (storageClass != null) b.storageClass(storageClass);
 	}
 
 	/**
-	 * Builds the metadata for a copy that replaces the metadata of the source (S3 does not merge, a copy
-	 * with new metadata sends all of it). Everything the options do not define is taken over from the
-	 * source object, so that only what is defined changes.
+	 * the storage class and the version of the source of a copy (not the metadata, see replaceMetadata)
 	 */
-	public ObjectMetadata mergeInto(ObjectMetadata source) {
-		ObjectMetadata md = new ObjectMetadata();
+	public void applyTo(CopyObjectRequest.Builder b) {
+		if (storageClass != null) b.storageClass(storageClass);
+		if (sourceVersionId != null) b.sourceVersionId(sourceVersionId);
+	}
+
+	/**
+	 * the copy replaces the metadata: the metadata of the source (content headers, encryption, redirect and, if these
+	 * options define none, the user metadata) with the values of these options on top
+	 */
+	public void replaceMetadata(CopyObjectRequest.Builder b, HeadObjectResponse source) {
+		replaceMetadata(b, source, this);
+	}
+
+	/**
+	 * a copy that replaces the metadata with the metadata of the source (opts null) or the source merged with the
+	 * options
+	 */
+	public static void replaceMetadata(CopyObjectRequest.Builder b, HeadObjectResponse source, ObjectOptions opts) {
+		b.metadataDirective(MetadataDirective.REPLACE);
+		String ct = null, cc = null, cd = null, ce = null, cl = null;
+		java.time.Instant exp = null;
+		Map<String, String> um = null;
 		if (source != null) {
-			if (source.getContentType() != null) md.setContentType(source.getContentType());
-			if (source.getCacheControl() != null) md.setCacheControl(source.getCacheControl());
-			if (source.getContentDisposition() != null) md.setContentDisposition(source.getContentDisposition());
-			if (source.getContentEncoding() != null) md.setContentEncoding(source.getContentEncoding());
-			if (source.getContentLanguage() != null) md.setContentLanguage(source.getContentLanguage());
-			if (source.getHttpExpiresDate() != null) md.setHttpExpiresDate(source.getHttpExpiresDate());
-			if (source.getSSEAlgorithm() != null) md.setSSEAlgorithm(source.getSSEAlgorithm());
-			Object kms = source.getRawMetadataValue(KMS_KEY_HEADER);
-			if (kms != null) md.setHeader(KMS_KEY_HEADER, kms);
-			Object redirect = source.getRawMetadataValue(Headers.REDIRECT_LOCATION);
-			if (redirect != null) md.setHeader(Headers.REDIRECT_LOCATION, redirect);
-			if (userMetadata == null && source.getUserMetadata() != null) {
-				for (Map.Entry<String, String> e: source.getUserMetadata().entrySet()) {
-					md.addUserMetadata(e.getKey(), e.getValue());
-				}
-			}
+			ct = source.contentType();
+			cc = source.cacheControl();
+			cd = source.contentDisposition();
+			ce = source.contentEncoding();
+			cl = source.contentLanguage();
+			exp = httpExpires(source);
+			if (source.serverSideEncryption() != null) b.serverSideEncryption(source.serverSideEncryptionAsString());
+			if (source.ssekmsKeyId() != null) b.ssekmsKeyId(source.ssekmsKeyId());
+			if (source.websiteRedirectLocation() != null) b.websiteRedirectLocation(source.websiteRedirectLocation());
+			if (opts == null || opts.userMetadata == null) um = MetaDataStructs.userMetadata(source);
 		}
-		applyTo(md);
-		return md;
+		if (opts != null) {
+			if (opts.contentType != null) ct = opts.contentType;
+			if (opts.cacheControl != null) cc = opts.cacheControl;
+			if (opts.contentDisposition != null) cd = opts.contentDisposition;
+			if (opts.contentEncoding != null) ce = opts.contentEncoding;
+			if (opts.contentLanguage != null) cl = opts.contentLanguage;
+			if (opts.expires != null) exp = opts.expires.toInstant();
+			um = opts.userMetadataToSend(um);
+		}
+		if (ct != null) b.contentType(ct);
+		if (cc != null) b.cacheControl(cc);
+		if (cd != null) b.contentDisposition(cd);
+		if (ce != null) b.contentEncoding(ce);
+		if (cl != null) b.contentLanguage(cl);
+		if (exp != null) b.expires(exp);
+		if (um != null && !um.isEmpty()) b.metadata(um);
+	}
+
+	/**
+	 * the same for a multipart copy (the metadata is set when the upload is created)
+	 */
+	public static void replaceMetadata(CreateMultipartUploadRequest.Builder b, HeadObjectResponse source, ObjectOptions opts) {
+		String ct = null, cc = null, cd = null, ce = null, cl = null;
+		java.time.Instant exp = null;
+		Map<String, String> um = null;
+		if (source != null) {
+			ct = source.contentType();
+			cc = source.cacheControl();
+			cd = source.contentDisposition();
+			ce = source.contentEncoding();
+			cl = source.contentLanguage();
+			exp = httpExpires(source);
+			if (source.serverSideEncryption() != null) b.serverSideEncryption(source.serverSideEncryptionAsString());
+			if (source.ssekmsKeyId() != null) b.ssekmsKeyId(source.ssekmsKeyId());
+			if (source.websiteRedirectLocation() != null) b.websiteRedirectLocation(source.websiteRedirectLocation());
+			if (opts == null || opts.userMetadata == null) um = MetaDataStructs.userMetadata(source);
+		}
+		if (opts != null) {
+			if (opts.contentType != null) ct = opts.contentType;
+			if (opts.cacheControl != null) cc = opts.cacheControl;
+			if (opts.contentDisposition != null) cd = opts.contentDisposition;
+			if (opts.contentEncoding != null) ce = opts.contentEncoding;
+			if (opts.contentLanguage != null) cl = opts.contentLanguage;
+			if (opts.expires != null) exp = opts.expires.toInstant();
+			um = opts.userMetadataToSend(um);
+			if (opts.storageClass != null) b.storageClass(opts.storageClass);
+		}
+		if (ct != null) b.contentType(ct);
+		if (cc != null) b.cacheControl(cc);
+		if (cd != null) b.contentDisposition(cd);
+		if (ce != null) b.contentEncoding(ce);
+		if (cl != null) b.contentLanguage(cl);
+		if (exp != null) b.expires(exp);
+		if (um != null && !um.isEmpty()) b.metadata(um);
+	}
+
+	/**
+	 * the Expires header of the response as date (SDK v1 kept it only if it could be parsed)
+	 */
+	static java.time.Instant httpExpires(HeadObjectResponse r) {
+		String v = r.sdkHttpResponse() == null ? null : r.sdkHttpResponse().firstMatchingHeader("Expires").orElse(null);
+		if (v == null) return null;
+		try {
+			return java.time.ZonedDateTime.parse(v.trim(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+		}
+		catch (Exception e) {
+			return null;
+		}
 	}
 }

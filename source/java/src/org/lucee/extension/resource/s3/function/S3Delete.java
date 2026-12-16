@@ -7,7 +7,7 @@ import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3DeleteResult;
 import org.lucee.extension.resource.s3.S3Util;
 
-import com.amazonaws.services.s3.model.DeleteObjectsRequest.KeyVersion;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -61,7 +61,7 @@ public class S3Delete extends S3Function {
 	public static Object call(PageContext pc, String bucketName, Object objectNames, String accessKeyId, String secretAccessKey, String host, double timeout,
 			boolean throwOnError) throws PageException {
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
-		List<KeyVersion> keys = toKeyVersions(eng, objectNames);
+		List<ObjectIdentifier> keys = toKeyVersions(eng, objectNames);
 		S3DeleteResult result;
 		try {
 			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
@@ -91,10 +91,10 @@ public class S3Delete extends S3Function {
 		return toStruct(eng, result);
 	}
 
-	private static List<KeyVersion> toKeyVersions(CFMLEngine eng, Object objectNames) throws PageException {
+	private static List<ObjectIdentifier> toKeyVersions(CFMLEngine eng, Object objectNames) throws PageException {
 		Cast cast = eng.getCastUtil();
 		Array arr = cast.toArray(objectNames);
-		List<KeyVersion> keys = new ArrayList<>();
+		List<ObjectIdentifier> keys = new ArrayList<>();
 		Collection.Key keyKey = eng.getCreationUtil().createKey("key");
 		Collection.Key versionIdKey = eng.getCreationUtil().createKey("versionId");
 		int len = arr.size();
@@ -112,7 +112,7 @@ public class S3Delete extends S3Function {
 				if (Util.isEmpty(key, true))
 					throw eng.getExceptionUtil().createApplicationException("the entry at position [" + i + "] of the argument [objectName] is not a valid object name, use a string or a struct with the keys [key] and [versionId]");
 			}
-			keys.add(new KeyVersion(key, versionId));
+			keys.add(ObjectIdentifier.builder().key(key).versionId(versionId).build());
 		}
 		return keys;
 	}
@@ -121,12 +121,12 @@ public class S3Delete extends S3Function {
 		Struct sct = eng.getCreationUtil().createStruct();
 
 		Array deleted = eng.getCreationUtil().createArray();
-		for (KeyVersion kv: result.getDeleted()) {
-			if (kv.getVersion() == null) deleted.appendEL(kv.getKey());
+		for (ObjectIdentifier kv: result.getDeleted()) {
+			if (kv.versionId() == null) deleted.appendEL(kv.key());
 			else {
 				Struct item = eng.getCreationUtil().createStruct();
-				item.setEL("key", kv.getKey());
-				item.setEL("versionId", kv.getVersion());
+				item.setEL("key", kv.key());
+				item.setEL("versionId", kv.versionId());
 				deleted.appendEL(item);
 			}
 		}

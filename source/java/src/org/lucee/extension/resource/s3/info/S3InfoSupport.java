@@ -6,7 +6,7 @@ import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Exception;
 import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 
-import com.amazonaws.services.s3.model.Owner;
+import software.amazon.awssdk.services.s3.model.Owner;
 
 import lucee.commons.io.log.Log;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -34,11 +34,11 @@ public abstract class S3InfoSupport implements S3Info {
 		if (lm > 0) data.put("lastModified", new Date(lm));
 		Owner ow = getOwner();
 		if (ow != null) {
-			data.setEL("owner", ow.getDisplayName());
-			data.setEL("ownerName", ow.getDisplayName());
-			data.setEL("ownerId", ow.getId());
+			data.setEL("owner", ow.displayName());
+			data.setEL("ownerName", ow.displayName());
+			data.setEL("ownerId", ow.id());
 			// misspelled key of earlier versions, kept for backward compatibility
-			data.setEL("ownerNd", ow.getId());
+			data.setEL("ownerNd", ow.id());
 		}
 		Region r = getRegion();
 		if (r != null) {

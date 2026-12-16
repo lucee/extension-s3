@@ -1,6 +1,6 @@
 package org.lucee.extension.resource.s3.info;
 
-import com.amazonaws.services.s3.model.Owner;
+import software.amazon.awssdk.services.s3.model.Owner;
 
 import lucee.commons.io.log.Log;
 

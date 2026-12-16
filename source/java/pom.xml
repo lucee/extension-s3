@@ -210,10 +210,30 @@
   </build>
 
   <dependencies>
+    <!-- AWS SDK for Java v2, synchronous client with the Apache HttpClient 4 based HTTP client.
+         Netty (async) and the Apache 5 client are not used: httpclient5 needs jdk.net, which is not visible
+         to the class loader of an extension. Lucee loads the extension with compile scope only (see build.xml),
+         so the runtime-scoped HTTP clients of the s3 artifact are not resolved there either. -->
     <dependency>
-      <groupId>com.amazonaws</groupId>
-      <artifactId>aws-java-sdk-s3</artifactId>
-      <version>1.12.797</version>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>s3</artifactId>
+      <version>2.61.1</version>
+      <scope>compile</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>apache5-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>apache-client</artifactId>
+      <version>2.61.1</version>
       <scope>compile</scope>
     </dependency>
     <dependency>

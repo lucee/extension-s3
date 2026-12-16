@@ -12,3 +12,4 @@ target/*
 *.DS_Store
 temp
 /maven-deploy.sh
+.flattened-pom.xml

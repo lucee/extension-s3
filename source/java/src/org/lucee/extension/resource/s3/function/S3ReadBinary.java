@@ -5,7 +5,8 @@ import java.io.ByteArrayOutputStream;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Util;
 
-import com.amazonaws.services.s3.model.S3Object;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
@@ -29,7 +30,7 @@ public class S3ReadBinary extends S3Function {
 			timeout = eng.getCastUtil().toDoubleValue(host);
 			host = null;
 		}
-		S3Object obj = null;
+		ResponseInputStream<GetObjectResponse> obj = null;
 		try {
 			// create S3 Instance
 			S3 s3 = getS3(toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
@@ -37,7 +38,7 @@ public class S3ReadBinary extends S3Function {
 
 			// copy data
 			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			eng.getIOUtil().copy(obj.getObjectContent(), baos, true, true);
+			eng.getIOUtil().copy(obj, baos, true, true);
 
 			return baos.toByteArray();
 		}

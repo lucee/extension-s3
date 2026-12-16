@@ -3,7 +3,7 @@ package org.lucee.extension.resource.s3;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.amazonaws.services.s3.model.DeleteObjectsRequest.KeyVersion;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 
 /**
  * Result of deleting several objects with one call: the objects that are gone (an object that did
@@ -12,14 +12,14 @@ import com.amazonaws.services.s3.model.DeleteObjectsRequest.KeyVersion;
  */
 public final class S3DeleteResult {
 
-	private final List<KeyVersion> deleted = new ArrayList<>();
+	private final List<ObjectIdentifier> deleted = new ArrayList<>();
 	private final List<Failure> errors = new ArrayList<>();
 
 	/**
 	 * @return the keys (and version ids if a version was deleted) that are deleted, in the order they
 	 *         were passed
 	 */
-	public List<KeyVersion> getDeleted() {
+	public List<ObjectIdentifier> getDeleted() {
 		return deleted;
 	}
 
