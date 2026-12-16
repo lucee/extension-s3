@@ -805,7 +805,6 @@ public class AmazonS3Client {
 		private final InputStream in;
 		private final int readLimit;
 		private final long length;
-		private boolean first = true;
 
 		StreamProvider(InputStream in, int readLimit, long length) {
 			this.in = in;
@@ -813,24 +812,18 @@ public class AmazonS3Client {
 			this.length = length;
 			// mark before the first attempt, so the content can be sent again when the caller repeats the request
 			if (in.markSupported()) in.mark(readLimit);
-			this.first = false;
 		}
 
 		@Override
 		public InputStream newStream() {
-			if (first) {
-				first = false;
-				if (in.markSupported()) in.mark(readLimit);
+			// the stream is marked before the first attempt (constructor), so every attempt, the first one included, starts at the mark
+			if (!in.markSupported()) throw new IllegalStateException("the content stream does not support a reset, the request cannot be retried");
+			try {
+				in.reset();
+				in.mark(readLimit);
 			}
-			else {
-				if (!in.markSupported()) throw new IllegalStateException("the content stream does not support a reset, the request cannot be retried");
-				try {
-					in.reset();
-					in.mark(readLimit);
-				}
-				catch (IOException e) {
-					throw new UncheckedIOException("the content stream cannot be reset (more than " + readLimit + " bytes were read), the request cannot be retried", e);
-				}
+			catch (IOException e) {
+				throw new UncheckedIOException("the content stream cannot be reset (more than " + readLimit + " bytes were read), the request cannot be retried", e);
 			}
 			return new BoundedStream(in, length);
 		}
@@ -971,7 +964,6 @@ public class AmazonS3Client {
 	 * SDK wraps in a SdkClientException.
 	 */
 	static boolean isPoolShutdown(Throwable t) {
-		if (t instanceof IllegalStateException) return true;
 		int depth = 0;
 		while (t != null && depth++ < 20) {
 			String msg = t.getMessage();
