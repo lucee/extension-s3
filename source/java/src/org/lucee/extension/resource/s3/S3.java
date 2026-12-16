@@ -1019,79 +1019,73 @@ public class S3 {
 		objectName = improveObjectName(objectName);
 		if (log != null) log.debug("S3", "generate presigned URL for  [" + bucketName + "/" + objectName + "]");
 		// http method
-		HttpMethod method;
-		if (Util.isEmpty(httpMethod, true)) method = HttpMethod.GET;
+		SdkHttpMethod method;
+		if (Util.isEmpty(httpMethod, true)) method = SdkHttpMethod.GET;
 		else {
 			String tmp = httpMethod.trim().toUpperCase();
-			if ("DELETE".equals(tmp)) method = HttpMethod.DELETE;
-			else if ("GET".equals(tmp)) method = HttpMethod.GET;
-			else if ("HEAD".equals(tmp)) method = HttpMethod.HEAD;
-			else if ("PATCH".equals(tmp)) method = HttpMethod.PATCH;
-			else if ("POST".equals(tmp)) method = HttpMethod.POST;
-			else if ("PUT".equals(tmp)) method = HttpMethod.PUT;
+			if ("DELETE".equals(tmp)) method = SdkHttpMethod.DELETE;
+			else if ("GET".equals(tmp)) method = SdkHttpMethod.GET;
+			else if ("HEAD".equals(tmp)) method = SdkHttpMethod.HEAD;
+			else if ("PATCH".equals(tmp)) method = SdkHttpMethod.PATCH;
+			else if ("POST".equals(tmp)) method = SdkHttpMethod.POST;
+			else if ("PUT".equals(tmp)) method = SdkHttpMethod.PUT;
 			else throw new S3Exception("invalid http method defintion [" + httpMethod + "], valid values are [DELETE, GET, HEAD, PATCH, POST, PUT]");
 		}
 
-		// sse algorithm
-		SSEAlgorithm algorithm = null;
+		// sse algorithm (header value)
+		String algorithm = null;
 		if (!Util.isEmpty(sseAlgorithm, true)) {
 			String tmp = sseAlgorithm.trim().toUpperCase();
-			if ("AES256".equals(tmp)) algorithm = SSEAlgorithm.AES256;
-			else if ("KMS".equals(tmp)) algorithm = SSEAlgorithm.KMS;
+			if ("AES256".equals(tmp)) algorithm = "AES256";
+			else if ("KMS".equals(tmp)) algorithm = "aws:kms";
 			else throw new S3Exception("invalid SSE Algorithm defintion [" + sseAlgorithm + "], valid values are [AES256,KMS]");
 		}
 
-		ResponseHeaderOverrides headers = null;
-		SSECustomerKey key;
+		// response header overrides (response-*), in the order SDK v1 added them to the URL
+		String rhContentType = null, rhContentLanguage = null, rhExpires = null, rhCacheControl = null, rhContentDisposition = null, rhContentEncoding = null;
+		boolean overrides = false;
+		String key;
 		// sse key
 		if (Util.isEmpty(sseCustomerKey, true)) key = null;
-		else key = new SSECustomerKey(sseCustomerKey.trim());
-
+		else key = sseCustomerKey.trim();
 		if (algorithm != null && key != null) throw new S3Exception("sseAlgorithm (SSE-S3, SSE-KMS) and sseCustomerKey (SSE-C) can not be used together, use one of them");
-
 		// checksum
 		if (Util.isEmpty(checksum, true)) checksum = null;
 		else checksum = checksum.trim();
-
 		// content disposition
 		if (!Util.isEmpty(contentDisposition, true)) {
-			if (headers == null) headers = new ResponseHeaderOverrides();
-			headers.setContentDisposition(contentDisposition.trim()); // example input: attachment; filename=\"filename.pdf\"
+			overrides = true;
+			rhContentDisposition = contentDisposition.trim(); // example input: attachment; filename=\"filename.pdf\"
 		}
-
 		// content encoding
 		if (!Util.isEmpty(contentEncoding, true)) {
-			if (headers == null) headers = new ResponseHeaderOverrides();
-			headers.setContentEncoding(contentEncoding.trim()); // example input: gzip
+			overrides = true;
+			rhContentEncoding = contentEncoding.trim(); // example input: gzip
 		}
-
 		// content type
 		if (Util.isEmpty(contentType, true)) contentType = null;
 		else {
-			if (headers != null) {
-				headers.setContentType(contentType.trim());
+			if (overrides) {
+				rhContentType = contentType.trim();
 				contentType = null; // not necessary to set this separatly anymore
 			}
 			else contentType = contentType.trim();
 		}
-
-		// a Content-Type in the signed headers is set as custom request header, not a second time by the SDK
+		// a Content-Type in the signed headers is set as custom request header, not a second time
 		if (contentType != null && signedHeaders != null && signedHeaders.containsKey("content-type")) contentType = null;
-
 		// cache control, expires, content language
 		if (!Util.isEmpty(cacheControl, true)) {
-			if (headers == null) headers = new ResponseHeaderOverrides();
-			headers.setCacheControl(cacheControl.trim()); // example input: public, max-age=86400
+			overrides = true;
+			rhCacheControl = cacheControl.trim(); // example input: public, max-age=86400
 		}
 		if (!Util.isEmpty(expires, true)) {
-			if (headers == null) headers = new ResponseHeaderOverrides();
-			headers.setExpires(expires.trim());
+			overrides = true;
+			rhExpires = expires.trim();
 		}
 		if (!Util.isEmpty(contentLanguage, true)) {
-			if (headers == null) headers = new ResponseHeaderOverrides();
-			headers.setContentLanguage(contentLanguage.trim());
+			overrides = true;
+			rhContentLanguage = contentLanguage.trim();
 		}
-
 		// custom response headers: "response-*" keys are response header overrides, all others are user
 		// metadata (prefixed with "x-amz-meta-")
 		Map<String, String> customMetadata = null;
@@ -1108,13 +1102,13 @@ public class S3 {
 					value = caster.toString(e.getValue());
 					lcName = name.toLowerCase();
 					if (lcName.startsWith("response-")) {
-						if (headers == null && isResponseHeaderOverride(lcName)) headers = new ResponseHeaderOverrides();
-						if (ResponseHeaderOverrides.RESPONSE_HEADER_CACHE_CONTROL.equals(lcName)) headers.setCacheControl(value);
-						else if (ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_DISPOSITION.equals(lcName)) headers.setContentDisposition(value);
-						else if (ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_ENCODING.equals(lcName)) headers.setContentEncoding(value);
-						else if (ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_LANGUAGE.equals(lcName)) headers.setContentLanguage(value);
-						else if (ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_TYPE.equals(lcName)) headers.setContentType(value);
-						else if (ResponseHeaderOverrides.RESPONSE_HEADER_EXPIRES.equals(lcName)) headers.setExpires(value);
+						if (isResponseHeaderOverride(lcName)) overrides = true;
+						if (RESPONSE_HEADER_CACHE_CONTROL.equals(lcName)) rhCacheControl = value;
+						else if (RESPONSE_HEADER_CONTENT_DISPOSITION.equals(lcName)) rhContentDisposition = value;
+						else if (RESPONSE_HEADER_CONTENT_ENCODING.equals(lcName)) rhContentEncoding = value;
+						else if (RESPONSE_HEADER_CONTENT_LANGUAGE.equals(lcName)) rhContentLanguage = value;
+						else if (RESPONSE_HEADER_CONTENT_TYPE.equals(lcName)) rhContentType = value;
+						else if (RESPONSE_HEADER_EXPIRES.equals(lcName)) rhExpires = value;
 						else {
 							// any other response-* parameter is passed through unprefixed
 							if (customMetadata == null) customMetadata = new LinkedHashMap<String, String>();
@@ -1140,54 +1134,48 @@ public class S3 {
 		// a . in the bucket name does not work with virtual host style (certificate), so always path style, otherwise
 		// use the setting (null: decided by the client, a custom host like MinIO needs path style)
 		boolean isDotInBucket = bucketName.indexOf('.') != -1;
-
 		AmazonS3Client client = getAmazonS3(bucketName, null, isDotInBucket ? Boolean.TRUE : this.pathStyleAccess);
 		try {
-			GeneratePresignedUrlRequest generatePresignedUrlRequest = new GeneratePresignedUrlRequest(bucketName, objectName).withMethod(method);
-			if (versionId != null) {
-				generatePresignedUrlRequest.withVersionId(versionId);
-			}
+			// query parameters: version, the parameters of the request, the response header overrides
+			Map<String, String> params = new LinkedHashMap<String, String>();
+			if (versionId != null) params.put("versionId", versionId);
 			if (uploadId != null) {
 				// signed query parameters, the documented way to presign UploadPart
-				generatePresignedUrlRequest.addRequestParameter("uploadId", uploadId);
-				generatePresignedUrlRequest.addRequestParameter("partNumber", partNumber.toString());
+				params.put("uploadId", uploadId);
+				params.put("partNumber", partNumber.toString());
 			}
-			if (contentType != null) {
-				generatePresignedUrlRequest.withContentType(contentType);
+			if (customMetadata != null) params.putAll(customMetadata);
+			if (overrides) {
+				if (rhContentType != null) params.put(RESPONSE_HEADER_CONTENT_TYPE, rhContentType);
+				if (rhContentLanguage != null) params.put(RESPONSE_HEADER_CONTENT_LANGUAGE, rhContentLanguage);
+				if (rhExpires != null) params.put(RESPONSE_HEADER_EXPIRES, rhExpires);
+				if (rhCacheControl != null) params.put(RESPONSE_HEADER_CACHE_CONTROL, rhCacheControl);
+				if (rhContentDisposition != null) params.put(RESPONSE_HEADER_CONTENT_DISPOSITION, rhContentDisposition);
+				if (rhContentEncoding != null) params.put(RESPONSE_HEADER_CONTENT_ENCODING, rhContentEncoding);
 			}
-			if (checksum != null) {
-				generatePresignedUrlRequest.withContentMd5(checksum);
+			// signed headers: they must be sent with the request
+			Map<String, String> headers = new LinkedHashMap<String, String>();
+			if (contentType != null) headers.put("Content-Type", contentType);
+			if (checksum != null) headers.put("Content-MD5", checksum);
+			if (key != null) {
+				headers.put("x-amz-server-side-encryption-customer-algorithm", "AES256");
+				headers.put("x-amz-server-side-encryption-customer-key", key);
+				try {
+					headers.put("x-amz-server-side-encryption-customer-key-MD5",
+							java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("MD5").digest(java.util.Base64.getDecoder().decode(key))));
+				}
+				catch (Exception ex) {
+					throw SdkClientException.create(ex.getMessage(), ex);
+				}
 			}
-			if (zeroByteContent != null) {
-				generatePresignedUrlRequest.withZeroByteContent(zeroByteContent);
-			}
-
-			if (headers != null) {
-				generatePresignedUrlRequest.withResponseHeaders(headers);
-			}
-
-			if (algorithm != null) generatePresignedUrlRequest.withSSEAlgorithm(algorithm);
-			if (key != null) generatePresignedUrlRequest.withSSECustomerKey(key);
-
+			if (algorithm != null) headers.put("x-amz-server-side-encryption", algorithm);
 			if (expireDate != null) {
 				if (expireDate.getTime() < System.currentTimeMillis()) throw new S3Exception("the optional expire date must be un the future");
-				generatePresignedUrlRequest.withExpiration(expireDate);
 			}
+			// signed request headers (added to the request before signing, so they are in X-Amz-SignedHeaders)
+			if (signedHeaders != null) headers.putAll(signedHeaders);
 
-			if (customMetadata != null) {
-				for (Entry<String, String> md: customMetadata.entrySet()) {
-					generatePresignedUrlRequest.addRequestParameter(md.getKey(), md.getValue());
-				}
-			}
-
-			// signed request headers (the SDK adds them to the request before signing, so they are in X-Amz-SignedHeaders)
-			if (signedHeaders != null) {
-				for (Entry<String, String> h: signedHeaders.entrySet()) {
-					generatePresignedUrlRequest.putCustomRequestHeader(h.getKey(), h.getValue());
-				}
-			}
-
-			return client.generatePresignedUrl(generatePresignedUrlRequest);
+			return client.presign(method, bucketName, objectName, expireDate, headers, params);
 		}
 		catch (AwsServiceException ase) {
 			throw toS3Exception(ase);
@@ -1361,9 +1349,9 @@ public class S3 {
 	}
 
 	private static boolean isResponseHeaderOverride(String lcName) {
-		return ResponseHeaderOverrides.RESPONSE_HEADER_CACHE_CONTROL.equals(lcName) || ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_DISPOSITION.equals(lcName)
-				|| ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_ENCODING.equals(lcName) || ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_LANGUAGE.equals(lcName)
-				|| ResponseHeaderOverrides.RESPONSE_HEADER_CONTENT_TYPE.equals(lcName) || ResponseHeaderOverrides.RESPONSE_HEADER_EXPIRES.equals(lcName);
+		return RESPONSE_HEADER_CACHE_CONTROL.equals(lcName) || RESPONSE_HEADER_CONTENT_DISPOSITION.equals(lcName)
+				|| RESPONSE_HEADER_CONTENT_ENCODING.equals(lcName) || RESPONSE_HEADER_CONTENT_LANGUAGE.equals(lcName)
+				|| RESPONSE_HEADER_CONTENT_TYPE.equals(lcName) || RESPONSE_HEADER_EXPIRES.equals(lcName);
 	}
 
 	public String generateURIRaw(String bucketName, String objectName, short uriStyle, boolean secure) throws S3Exception {
@@ -4460,6 +4448,13 @@ public class S3 {
 	static boolean isDeleteMarker(ObjectVersion v) {
 		return v.size() == null && v.eTag() == null;
 	}
+
+	private static final String RESPONSE_HEADER_CONTENT_TYPE = "response-content-type";
+	private static final String RESPONSE_HEADER_CONTENT_LANGUAGE = "response-content-language";
+	private static final String RESPONSE_HEADER_EXPIRES = "response-expires";
+	private static final String RESPONSE_HEADER_CACHE_CONTROL = "response-cache-control";
+	private static final String RESPONSE_HEADER_CONTENT_DISPOSITION = "response-content-disposition";
+	private static final String RESPONSE_HEADER_CONTENT_ENCODING = "response-content-encoding";
 
 	public static String removeQuotes(String s) {
 		if (s == null) return null;
