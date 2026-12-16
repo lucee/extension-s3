@@ -131,18 +131,23 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				connectionMaxIdleMillis: idle.toMillis()
 			};
 		}
-		finally {
-			// the client is shut down and removed from the static pool, so the test leaves nothing behind
-			wrapper.shutdown();
-			var poolField = cl.loadClass( "org.lucee.extension.resource.s3.AmazonS3Client" ).getDeclaredField( "pool" );
-			poolField.setAccessible( true );
-			var pool = poolField.get( javaCast( "null", "" ) );
-			var it = pool.values().iterator();
-			while ( it.hasNext() ) {
-				if ( it.next().equals( wrapper ) ) it.remove();
-			}
+		catch ( any e ) {
+			releaseTestClient( cl, wrapper );
+			rethrow;
 		}
+		releaseTestClient( cl, wrapper );
 		return values;
+	}
+
+	/** shuts down a client created by builtClientValues() and removes it from the static pool */
+	private function releaseTestClient( required cl, required wrapper ) {
+		arguments.wrapper.shutdown();
+		var poolField = arguments.cl.loadClass( "org.lucee.extension.resource.s3.AmazonS3Client" ).getDeclaredField( "pool" );
+		poolField.setAccessible( true );
+		var it = poolField.get( javaCast( "null", "" ) ).values().iterator();
+		while ( it.hasNext() ) {
+			if ( it.next().equals( arguments.wrapper ) ) it.remove();
+		}
 	}
 
 	private function providerClassLoader() {
