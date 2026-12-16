@@ -385,6 +385,8 @@ public class AmazonS3Client {
 
 		@Override
 		public AwsCredentials resolveCredentials() {
+			AwsCredentials v1Props = legacySystemProperties();
+			if (v1Props != null) return v1Props;
 			try {
 				return chain.resolveCredentials();
 			}
@@ -398,6 +400,20 @@ public class AmazonS3Client {
 						.cause(e).build();
 			}
 		}
+	}
+
+	/**
+	 * SDK v1 read the secret key from the system property aws.secretKey, SDK v2 reads aws.secretAccessKey. Keep the v1 name
+	 * working, in the same order as the v1 chain: environment variables first, then the system properties.
+	 */
+	private static AwsCredentials legacySystemProperties() {
+		if (!isEmpty(System.getenv("AWS_ACCESS_KEY_ID")) || !isEmpty(System.getenv("AWS_SECRET_ACCESS_KEY"))) return null;
+		String accessKey = System.getProperty("aws.accessKeyId");
+		String secretKey = System.getProperty("aws.secretKey");
+		if (isEmpty(accessKey) || isEmpty(secretKey)) return null;
+		String token = System.getProperty("aws.sessionToken");
+		if (!isEmpty(token)) return AwsSessionCredentials.create(accessKey.trim(), secretKey.trim(), token.trim());
+		return AwsBasicCredentials.create(accessKey.trim(), secretKey.trim());
 	}
 
 	private static boolean isKnownCloudProvider(String host) {
@@ -528,7 +544,9 @@ public class AmazonS3Client {
 			ex.setRequestId(requestId);
 			ex.setExtendedRequestId(hostId);
 		}
-		else if (details != null && !isEmpty(details.errorCode())) {
+		else if (raw == null && details != null && !isEmpty(details.errorCode()) && !details.errorCode().trim().matches("[0-9]{3}( .*)?")) {
+			// the SDK parsed the error document, but the raw body was not kept. A HEAD response has no body, there the SDK
+			// uses the status line ("404 Not Found") as error code, which is handled below like SDK v1 did
 			// the SDK parsed the error document already (the raw body is not always kept)
 			addDetail(additional, Headers.S3_BUCKET_REGION, bucketRegion);
 			ex = new AmazonS3Exception(details.errorMessage(), se);
