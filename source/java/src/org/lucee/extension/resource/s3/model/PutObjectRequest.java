@@ -15,6 +15,8 @@ public class PutObjectRequest {
 	private String storageClass;
 	private SSEAwsKeyManagementParams sSEAwsKeyManagementParams;
 	private RequestClientOptions requestClientOptions = new RequestClientOptions();
+	/** content of a stream without a known length, buffered once so the request can be sent again */
+	public byte[] bufferedContent;
 
 	public PutObjectRequest(String bucketName, String key, java.io.File file) {
 		this.bucketName = bucketName;

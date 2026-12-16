@@ -1172,8 +1172,19 @@ public class AmazonS3Client {
 					Long len = md.getContentLengthOrNull();
 					String ct = m.contentType == null ? "application/octet-stream" : m.contentType;
 					if (len == null) {
-						// unknown length, the content is buffered (as SDK v1 did)
-						body = RequestBody.fromBytes(readAll(input));
+						// unknown length, the content is buffered (as SDK v1 did). The same request can be sent again (S3.write
+						// repeats it after creating a missing bucket), so the buffered content is kept with the request
+						if (req.bufferedContent == null) {
+							if (input.markSupported()) {
+								try {
+									input.reset();
+								}
+								catch (IOException ignore) {
+								}
+							}
+							req.bufferedContent = readAll(input);
+						}
+						body = RequestBody.fromBytes(req.bufferedContent);
 					}
 					else body = RequestBody.fromContentProvider(new StreamProvider(input, req.getRequestClientOptions().getReadLimit(), len.longValue()), len.longValue(), ct);
 				}
@@ -1186,14 +1197,8 @@ public class AmazonS3Client {
 			});
 		}
 		finally {
-			// like SDK v1, the input stream is closed when the request is done
-			if (input != null) {
-				try {
-					input.close();
-				}
-				catch (IOException ignore) {
-				}
-			}
+			// the input stream is not closed here: when the bucket does not exist yet, S3.write sends the same request
+			// again after creating the bucket, and that needs the content again (reset to the mark, like SDK v1)
 		}
 	}
 
@@ -1651,6 +1656,9 @@ public class AmazonS3Client {
 			this.in = in;
 			this.readLimit = readLimit;
 			this.length = length;
+			// mark before the first attempt, so the content can be sent again when the caller repeats the request
+			if (in.markSupported()) in.mark(readLimit);
+			this.first = false;
 		}
 
 		@Override
