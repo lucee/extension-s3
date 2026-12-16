@@ -880,11 +880,8 @@ public class S3 {
 		try {
 			if (log != null) log.debug("S3", "get data from [" + bucketName + "/" + objectName + "]" + (Util.isEmpty(versionId, true) ? "" : " version [" + versionId + "]")
 					+ (range == null ? "" : " range [" + range[0] + "-" + (range[1] == Long.MAX_VALUE ? "" : range[1]) + "]"));
-			GetObjectRequest.Builder gor = GetObjectRequest.builder().bucket(bucketName).key(objectName).overrideConfiguration(ovr());
-			if (!Util.isEmpty(versionId, true)) gor.versionId(versionId.trim());
-			if (range != null) gor.range("bytes=" + range[0] + "-" + (range[1] == Long.MAX_VALUE ? "" : String.valueOf(range[1])));
-			GetObjectRequest req = gor.build();
-			return client.call(c -> c.getObject(req));
+			return getObject(client, bucketName, objectName, Util.isEmpty(versionId, true) ? null : versionId.trim(),
+					range == null ? null : ("bytes=" + range[0] + "-" + (range[1] == Long.MAX_VALUE ? "" : String.valueOf(range[1]))));
 		}
 		catch (AwsServiceException se) {
 			throw toS3Exception(se);
@@ -4358,6 +4355,13 @@ public class S3 {
 	/**
 	 * the metadata of an object (HEAD), versionId null for the latest version
 	 */
+	/**
+	 * the content of an object, versionId and range (for example "bytes=0-99") can be null
+	 */
+	static ResponseInputStream<GetObjectResponse> getObject(AmazonS3Client client, String bucketName, String objectName, String versionId, String range) {
+		return client.call(c -> c.getObject(b -> b.bucket(bucketName).key(objectName).versionId(versionId).range(range).overrideConfiguration(ovr())));
+	}
+
 	static HeadObjectResponse headObject(AmazonS3Client client, String bucketName, String objectName, String versionId) {
 		return client.call(c -> c.headObject(b -> b.bucket(bucketName).key(objectName).versionId(versionId).overrideConfiguration(ovr())));
 	}

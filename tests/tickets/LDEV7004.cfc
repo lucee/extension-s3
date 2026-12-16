@@ -57,8 +57,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 					thread action="run" name=threadName {
 						try {
-							var obj = variables.expired.getObject( "ldev7004-bucket", "some/file.txt" );
-							var content = obj.getObjectContent();
+							var content = getObject( variables.expired, "ldev7004-bucket", "some/file.txt" );
 							try {
 								thread.readBody = charsetEncode( content.readAllBytes(), "UTF-8" );
 							}
@@ -228,11 +227,28 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 	/** a HEAD request through the wrapper (AmazonS3Client.call, with the retry after a shut down pool) */
 	private function headObject( required wrapper, required string bucket, required string key ) {
+		return invokeS3( "headObject", 4, [ arguments.wrapper, arguments.bucket, arguments.key ] );
+	}
+
+	/** the content (an InputStream) of an object, read through the wrapper (AmazonS3Client.call) */
+	private function getObject( required wrapper, required string bucket, required string key ) {
+		return invokeS3( "getObject", 5, [ arguments.wrapper, arguments.bucket, arguments.key ] );
+	}
+
+	/**
+	 * calls a static helper of the class S3 (AmazonS3Client, String...), the arguments after the given ones are null
+	 */
+	private function invokeS3( required string name, required numeric argCount, required array args ) {
 		var cl = providerClassLoader();
-		var strClass = cl.loadClass( "java.lang.String" );
-		var m = cl.loadClass( "org.lucee.extension.resource.s3.S3" ).getDeclaredMethod( "headObject", javaCast( "java.lang.Class[]", [ clientClass(), strClass, strClass, strClass ] ) );
+		var reflectArray = createObject( "java", "java.lang.reflect.Array" );
+		var types = reflectArray.newInstance( cl.loadClass( "java.lang.Class" ), javaCast( "int", arguments.argCount ) );
+		var values = reflectArray.newInstance( cl.loadClass( "java.lang.Object" ), javaCast( "int", arguments.argCount ) );
+		reflectArray.set( types, javaCast( "int", 0 ), clientClass() );
+		for ( var i = 1; i < arguments.argCount; i++ ) reflectArray.set( types, javaCast( "int", i ), cl.loadClass( "java.lang.String" ) );
+		for ( var i = 1; i <= arrayLen( arguments.args ); i++ ) reflectArray.set( values, javaCast( "int", i - 1 ), arguments.args[ i ] );
+		var m = cl.loadClass( "org.lucee.extension.resource.s3.S3" ).getDeclaredMethod( arguments.name, types );
 		m.setAccessible( true );
-		return m.invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ arguments.wrapper, arguments.bucket, arguments.key, nullValue() ] ) );
+		return m.invoke( javaCast( "null", "" ), values );
 	}
 
 	/** the inner client (AmazonS3Client$Inner: the SDK client and its HTTP client) of the wrapper */
