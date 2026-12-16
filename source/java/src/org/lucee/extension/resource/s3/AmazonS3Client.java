@@ -248,6 +248,9 @@ public class AmazonS3Client {
 			// sent as trailer) is not supported by every S3 compatible service and costs CPU on every request
 			builder.requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED);
 			builder.responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED);
+			// like SDK v1: Content-MD5 for the operations that require a checksum (DeleteObjects, ...),
+			// S3 compatible services (MinIO, ...) reject these requests with only a CRC32 checksum
+			builder.addPlugin(software.amazon.awssdk.services.s3.LegacyMd5Plugin.create());
 
 			if (isCustomHost()) {
 				String signingRegion = region == null ? US_EAST_1 : S3.toString(region);
