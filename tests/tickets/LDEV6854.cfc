@@ -218,20 +218,18 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		var key = "pooltest-" & createUUID();
 		var wrapper = get.invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ key, "secret", "http://127.0.0.1:1", region,
 			javaCast( "long", 600000 ), createObject( "java", "java.lang.Boolean" ).TRUE, createObject( "java", "java.lang.Boolean" ).FALSE, httpPool, getPageContext().getConfig().getLog( "application" ) ] ) );
-		try {
-			var http = fieldValue( fieldValue( wrapper, "client" ), "http" );
-			var requestConfig = fieldValue( http, "requestConfig" );
-			var cm = fieldValue( http, "httpClient" ).getHttpClientConnectionManager();
-			var idleKey = cl.loadClass( "software.amazon.awssdk.http.SdkHttpConfigurationOption" ).getField( "CONNECTION_MAX_IDLE_TIMEOUT" ).get( javaCast( "null", "" ) );
-			var idle = fieldValue( http, "resolvedOptions" ).get( idleKey );
-			return {
-				maxConnections: cm.getMaxTotal(),
-				connectionTimeout: requestConfig.connectionTimeout().toMillis(),
-				connectionAcquisitionTimeout: requestConfig.connectionAcquireTimeout().toMillis(),
-				socketTimeout: requestConfig.socketTimeout().toMillis(),
-				connectionMaxIdleMillis: idle.toMillis()
-			};
-		}
+		var http = fieldValue( fieldValue( wrapper, "client" ), "http" );
+		var requestConfig = fieldValue( http, "requestConfig" );
+		var cm = fieldValue( http, "httpClient" ).getHttpClientConnectionManager();
+		var idleKey = cl.loadClass( "software.amazon.awssdk.http.SdkHttpConfigurationOption" ).getField( "CONNECTION_MAX_IDLE_TIMEOUT" ).get( javaCast( "null", "" ) );
+		var idle = fieldValue( http, "resolvedOptions" ).get( idleKey );
+		return {
+			maxConnections: cm.getMaxTotal(),
+			connectionTimeout: requestConfig.connectionTimeout().toMillis(),
+			connectionAcquisitionTimeout: requestConfig.connectionAcquireTimeout().toMillis(),
+			socketTimeout: requestConfig.socketTimeout().toMillis(),
+			connectionMaxIdleMillis: idle.toMillis()
+		};
 	}
 
 	private function providerClassLoader() {
