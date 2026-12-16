@@ -112,7 +112,7 @@ public class S3Delete extends S3Function {
 				if (Util.isEmpty(key, true))
 					throw eng.getExceptionUtil().createApplicationException("the entry at position [" + i + "] of the argument [objectName] is not a valid object name, use a string or a struct with the keys [key] and [versionId]");
 			}
-			keys.add(new ObjectIdentifier(key, versionId));
+			keys.add(ObjectIdentifier.builder().key(key).versionId(versionId).build());
 		}
 		return keys;
 	}

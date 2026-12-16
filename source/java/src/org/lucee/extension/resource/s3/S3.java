@@ -64,6 +64,9 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.ObjectVersion;
+import software.amazon.awssdk.services.s3.model.ListObjectVersionsRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectVersionsResponse;
+import software.amazon.awssdk.awscore.AwsRequestOverrideConfiguration;
 import software.amazon.awssdk.services.s3.model.Owner;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
@@ -646,8 +649,7 @@ public class S3 {
 		bucketName = improveBucketName(bucketName);
 		targetRegion = improveLocation(targetRegion);
 
-		CreateBucketRequest cbr = new CreateBucketRequest(bucketName);
-		if (acl != null) setACL(cbr, acl);
+		final String bn = bucketName;
 
 		try {
 			String region;
@@ -657,7 +659,7 @@ public class S3 {
 			Bucket b;
 			AmazonS3Client client = getAmazonS3(null, region);
 			try {
-				b = client.createBucket(cbr);
+				b = createBucket(client, bn, acl);
 				if (log != null) log.debug("S3", "created bucket [" + bucketName + "]");
 			}
 			catch (AwsServiceException ase) {
@@ -667,7 +669,7 @@ public class S3 {
 					String expectedRegion = extractExpectedRegion(errorMessage(ase), ase);
 					if (expectedRegion != null && !expectedRegion.equalsIgnoreCase(defaultRegion)) {
 						client = getAmazonS3(null, expectedRegion);
-						b = client.createBucket(cbr);
+						b = createBucket(client, bn, acl);
 						if (log != null) log.debug("S3", "created bucket [" + bucketName + "]");
 						return b;
 					}
@@ -690,6 +692,20 @@ public class S3 {
 			throw toS3Exception(se, "could not create the bucket [" + bucketName
 					+ "], please consult the following website to learn about Bucket Restrictions and limitations: https://docs.aws.amazon.com/AmazonS3/latest/dev/BucketRestrictions.html");
 		}
+	}
+
+	/**
+	 * creates the bucket in the region of the client (no location constraint for us-east-1)
+	 */
+	private static Bucket createBucket(AmazonS3Client client, String bucketName, Object acl) {
+		String location = client.getRegionName();
+		CreateBucketRequest.Builder b = CreateBucketRequest.builder().bucket(bucketName).overrideConfiguration(ovr());
+		if (location != null && !location.isEmpty() && !"us-east-1".equalsIgnoreCase(location) && !"US".equals(location)) {
+			b.createBucketConfiguration(c -> c.locationConstraint(location));
+		}
+		if (acl != null) setACL(b, acl);
+		client.call(c -> c.createBucket(b.build()));
+		return Bucket.builder().name(bucketName).build();
 	}
 
 	private String extractExpectedRegion(String msg, AwsServiceException ase) {
@@ -740,26 +756,24 @@ public class S3 {
 		flushExists(bucketName, objectName);
 		try {
 			// create meta-data for your folder and set content-length to 0
-			HeadObjectResponse md = new HeadObjectResponse();
-			md.setContentType("application/x-directory");
-			md.setContentLength(0L);
-			md.setLastModified(new Date());
 
 			// create a PutObjectRequest passing the folder name suffixed by /
-			PutObjectRequest por = new PutObjectRequest(bucketName, objectName, new ByteArrayInputStream(new byte[0]), md);
-			if (acl != null) setACL(por, acl);
+			PutObjectRequest.Builder pb = PutObjectRequest.builder().bucket(bucketName).key(objectName).contentType("application/x-directory").contentLength(0L)
+					.overrideConfiguration(ovr());
+			if (acl != null) setACL(pb, acl);
+			PutObjectRequest por = pb.build();
 
 			// send request to S3 to create folder
 			AmazonS3Client client = getAmazonS3(bucketName, region);
 			try {
-				client.putObject(por);
+				client.call(c -> c.putObject(por, RequestBody.empty()));
 				flushExists(bucketName, objectName);
 				if (log != null) log.debug("S3", "put object (directory) [" + bucketName + "/" + objectName + "]");
 			}
 			catch (AwsServiceException ase) {
 				if ("NoSuchBucket".equals(errorCode(ase))) {
 					createDirectoryRaw(bucketName, acl, region);
-					client.putObject(por);
+					client.call(c -> c.putObject(por, RequestBody.empty()));
 					flushExists(bucketName, objectName);
 					if (log != null) log.debug("S3", "put object (directory) [" + bucketName + "/" + objectName + "]");
 				}
@@ -790,27 +804,23 @@ public class S3 {
 
 		flushExists(bucketName, objectName);
 
-		HeadObjectResponse md = new HeadObjectResponse();
-		// md.setContentType("application/x-directory");
-		// md.setContentLength(0L);
-		md.setLastModified(new Date());
-		md.setContentLength(0L);
 
 		// create a PutObjectRequest passing the folder name suffixed by /
-		PutObjectRequest por = new PutObjectRequest(bucketName, objectName, new ByteArrayInputStream(new byte[0]), md);
-		if (acl != null) setACL(por, acl);
+		PutObjectRequest.Builder pb = PutObjectRequest.builder().bucket(bucketName).key(objectName).contentLength(0L).overrideConfiguration(ovr());
+		if (acl != null) setACL(pb, acl);
+		PutObjectRequest por = pb.build();
 		try {
 			AmazonS3Client client = getAmazonS3(bucketName, region);
 			// send request to S3 to create folder
 			try {
-				client.putObject(por);
+				client.call(c -> c.putObject(por, RequestBody.empty()));
 				flushExists(bucketName, objectName);
 				if (log != null) log.debug("S3", "put object (file) [" + bucketName + "/" + objectName + "]");
 			}
 			catch (AwsServiceException ase) {
 				if ("NoSuchBucket".equals(errorCode(ase))) {
 					createDirectoryRaw(bucketName, acl, region);
-					client.putObject(por);
+					client.call(c -> c.putObject(por, RequestBody.empty()));
 					flushExists(bucketName, objectName);
 					if (log != null) log.debug("S3", "put object (file) [" + bucketName + "/" + objectName + "]");
 				}
@@ -843,14 +853,11 @@ public class S3 {
 		try {
 			if (log != null) log.debug("S3", "get data from [" + bucketName + "/" + objectName + "]" + (Util.isEmpty(versionId, true) ? "" : " version [" + versionId + "]")
 					+ (range == null ? "" : " range [" + range[0] + "-" + (range[1] == Long.MAX_VALUE ? "" : range[1]) + "]"));
-			if (range == null && Util.isEmpty(versionId, true)) return client.getObject(bucketName, objectName);
-
-			GetObjectRequest gor = new GetObjectRequest(bucketName, objectName, Util.isEmpty(versionId, true) ? null : versionId.trim());
-			if (range != null) {
-				if (range[1] == Long.MAX_VALUE) gor.setRange(range[0]);
-				else gor.setRange(range[0], range[1]);
-			}
-			return client.getObject(gor);
+			GetObjectRequest.Builder gor = GetObjectRequest.builder().bucket(bucketName).key(objectName).overrideConfiguration(ovr());
+			if (!Util.isEmpty(versionId, true)) gor.versionId(versionId.trim());
+			if (range != null) gor.range("bytes=" + range[0] + "-" + (range[1] == Long.MAX_VALUE ? "" : String.valueOf(range[1])));
+			GetObjectRequest req = gor.build();
+			return client.call(c -> c.getObject(req));
 		}
 		catch (AwsServiceException se) {
 			throw toS3Exception(se);
@@ -871,30 +878,29 @@ public class S3 {
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		try {
 
-			ListVersionsRequest request = new ListVersionsRequest().withBucketName(bucketName);
-			if (objectName != null) request.withPrefix(objectName);
+			ListObjectVersionsRequest.Builder request = ListObjectVersionsRequest.builder().bucket(bucketName).overrideConfiguration(ovr());
+			if (objectName != null) request.prefix(objectName);
 
 			if (log != null) log.debug("S3", "read versions from [" + bucketName + "/" + objectName + "]");
 
-			VersionListing versionListing;
+			ListObjectVersionsResponse versionListing;
 			do {
-				versionListing = client.listVersions(request);
-				if (versionListing != null) {
-					for (S3VersionSummary versionSummary: versionListing.getVersionSummaries()) {
-						row = data.addRow();
-						data.setAt("id", row, versionSummary.getVersionId());
-						data.setAt("lasModified", row, caster.toDatetime(versionSummary.getLastModified(), null));
-						data.setAt("isLatest", row, versionSummary.isLatest());
-						data.setAt("size", row, versionSummary.getSize());
-						data.setAt("etag", row, versionSummary.getETag());
-						data.setAt("stotageClass", row, versionSummary.getStorageClass());
-						data.setAt("owner", row, versionSummary.getOwner() == null ? "" : versionSummary.getOwner().getDisplayName());
-					}
+				ListObjectVersionsRequest req = request.build();
+				versionListing = client.call(c -> c.listObjectVersions(req));
+				for (ObjectVersion versionSummary: versions(versionListing)) {
+					row = data.addRow();
+					data.setAt("id", row, versionSummary.versionId());
+					data.setAt("lasModified", row, caster.toDatetime(toDate(versionSummary.lastModified()), null));
+					data.setAt("isLatest", row, Boolean.TRUE.equals(versionSummary.isLatest()));
+					data.setAt("size", row, versionSummary.size() == null ? 0L : versionSummary.size().longValue());
+					data.setAt("etag", row, removeQuotes(versionSummary.eTag()));
+					data.setAt("stotageClass", row, versionSummary.storageClassAsString());
+					data.setAt("owner", row, versionSummary.owner() == null ? "" : versionSummary.owner().displayName());
 				}
-				request.setKeyMarker(versionListing.getNextKeyMarker());
-				request.setVersionIdMarker(versionListing.getNextVersionIdMarker());
+				request.keyMarker(versionListing.nextKeyMarker());
+				request.versionIdMarker(versionListing.nextVersionIdMarker());
 			}
-			while (versionListing.isTruncated());
+			while (Boolean.TRUE.equals(versionListing.isTruncated()));
 			return data;
 		}
 		catch (AwsServiceException se) {
@@ -4419,6 +4425,50 @@ public class S3 {
 		return s3e;
 	}
 
+	/**
+	 * an ETag without the surrounding quotes (as SDK v1 returned it)
+	 */
+	static Date toDate(java.time.Instant i) {
+		return i == null ? null : Date.from(i);
+	}
+
+	/**
+	 * the versions and the delete markers of a listing, in the order S3 lists them (by key, the latest first), the delete
+	 * markers as versions without size, eTag and storage class
+	 */
+	static List<ObjectVersion> versions(ListObjectVersionsResponse r) {
+		if (r.deleteMarkers().isEmpty()) return r.versions();
+		List<ObjectVersion> all = new ArrayList<ObjectVersion>(r.versions().size() + r.deleteMarkers().size());
+		all.addAll(r.versions());
+		for (DeleteMarkerEntry d: r.deleteMarkers()) {
+			all.add(ObjectVersion.builder().key(d.key()).versionId(d.versionId()).isLatest(d.isLatest()).lastModified(d.lastModified()).owner(d.owner()).build());
+		}
+		all.sort((a, b) -> {
+			int c = a.key().compareTo(b.key());
+			if (c != 0) return c;
+			boolean la = Boolean.TRUE.equals(a.isLatest()), lb = Boolean.TRUE.equals(b.isLatest());
+			if (la != lb) return la ? -1 : 1;
+			if (a.lastModified() == null || b.lastModified() == null) return 0;
+			return b.lastModified().compareTo(a.lastModified());
+		});
+		return all;
+	}
+
+	/**
+	 * the delete markers of a listing (versions() returns them as versions without eTag, size and storage class)
+	 */
+	static boolean isDeleteMarker(ObjectVersion v) {
+		return v.size() == null && v.eTag() == null;
+	}
+
+	public static String removeQuotes(String s) {
+		if (s == null) return null;
+		s = s.trim();
+		if (s.startsWith("\"")) s = s.substring(1);
+		if (s.endsWith("\"")) s = s.substring(0, s.length() - 1);
+		return s;
+	}
+
 	public static String improveBucketName(String bucketName) throws S3Exception {
 		if (bucketName.startsWith("/")) bucketName = bucketName.substring(1);
 		if (bucketName.endsWith("/")) bucketName = bucketName.substring(0, bucketName.length() - 1);
@@ -4501,19 +4551,34 @@ public class S3 {
 		return lock;
 	}
 
-	private static void setACL(PutObjectRequest por, Object acl) {
-		if (acl instanceof String) por.setCannedAcl((String) acl);
-		else por.setAccessControlList((AccessControlPolicy) acl);
+
+
+	/**
+	 * the request timeout and, for an access control list (not a canned ACL), its x-amz-grant-* headers
+	 */
+	private static AwsRequestOverrideConfiguration ovrACL(Object acl) {
+		if (acl instanceof AccessControlPolicy) return ovr(AccessControlListUtil.toGrantHeaders(((AccessControlPolicy) acl).grants()));
+		return ovr();
 	}
 
-	private static void setACL(CreateBucketRequest por, Object acl) {
-		if (acl instanceof String) por.setCannedAcl((String) acl);
-		else por.setAccessControlList((AccessControlPolicy) acl);
+	private static void setACL(PutObjectRequest.Builder b, Object acl) {
+		if (acl instanceof String) b.acl((String) acl);
+		b.overrideConfiguration(ovrACL(acl));
 	}
 
-	private static void setACL(CopyObjectRequest por, Object acl) {
-		if (acl instanceof String) por.setCannedAccessControlList((String) acl);
-		else por.setAccessControlList((AccessControlPolicy) acl);
+	private static void setACL(CreateBucketRequest.Builder b, Object acl) {
+		if (acl instanceof String) b.acl((String) acl);
+		b.overrideConfiguration(ovrACL(acl));
+	}
+
+	private static void setACL(CopyObjectRequest.Builder b, Object acl) {
+		if (acl instanceof String) b.acl((String) acl);
+		b.overrideConfiguration(ovrACL(acl));
+	}
+
+	private static void setACL(CreateMultipartUploadRequest.Builder b, Object acl) {
+		if (acl instanceof String) b.acl((String) acl);
+		b.overrideConfiguration(ovrACL(acl));
 	}
 
 	private static HostData toHostData(String host) throws S3Exception {

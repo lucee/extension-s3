@@ -36,7 +36,7 @@ public class S3Read extends S3Function {
 			obj = s3.getData(bucketName, objectName, toRange(range), versionId);
 
 			// copy data
-			return eng.getIOUtil().toString(obj.getObjectContent(), toCharset(pc, charset));
+			return eng.getIOUtil().toString(obj, toCharset(pc, charset));
 
 		}
 		catch (Exception e) {

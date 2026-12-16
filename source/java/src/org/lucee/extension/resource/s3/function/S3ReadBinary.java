@@ -38,7 +38,7 @@ public class S3ReadBinary extends S3Function {
 
 			// copy data
 			ByteArrayOutputStream baos = new ByteArrayOutputStream();
-			eng.getIOUtil().copy(obj.getObjectContent(), baos, true, true);
+			eng.getIOUtil().copy(obj, baos, true, true);
 
 			return baos.toByteArray();
 		}

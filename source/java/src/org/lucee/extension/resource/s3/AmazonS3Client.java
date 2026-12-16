@@ -252,6 +252,13 @@ public class AmazonS3Client {
 		}
 	}
 
+	/**
+	 * the name of the region of the client, null if none is defined
+	 */
+	public String getRegionName() {
+		return region == null ? null : region.getName();
+	}
+
 	private boolean isCustomHost() {
 		return host != null && !host.isEmpty() && !host.equalsIgnoreCase(S3.DEFAULT_HOST);
 	}
