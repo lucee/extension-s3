@@ -139,6 +139,13 @@ public final class MetaDataStructs {
 	/**
 	 * the user metadata (x-amz-meta-*) of the response, the names as received, case insensitive
 	 */
+	/**
+	 * the headers of the response (without the user metadata) with typed values, as SDK v1 provided them
+	 */
+	public static Map<String, Object> rawMetadata(HeadObjectResponse omd) {
+		return new Parsed(omd).raw;
+	}
+
 	public static Map<String, String> userMetadata(HeadObjectResponse omd) {
 		return new Parsed(omd).user;
 	}
