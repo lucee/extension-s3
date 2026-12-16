@@ -11,7 +11,7 @@ import org.lucee.extension.resource.s3.info.S3Info;
 import org.lucee.extension.resource.s3.region.RegionFactory;
 import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 
-import com.amazonaws.services.s3.model.AccessControlList;
+import org.lucee.extension.resource.s3.model.AccessControlList;
 
 import lucee.commons.io.log.Log;
 

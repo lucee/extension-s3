@@ -3,7 +3,7 @@ package org.lucee.extension.resource.s3;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.amazonaws.services.s3.model.DeleteObjectsRequest.KeyVersion;
+import org.lucee.extension.resource.s3.model.DeleteObjectsRequest.KeyVersion;
 
 /**
  * Result of deleting several objects with one call: the objects that are gone (an object that did

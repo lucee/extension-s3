@@ -8,8 +8,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 
-import com.amazonaws.services.s3.Headers;
-import com.amazonaws.services.s3.model.ObjectMetadata;
+import org.lucee.extension.resource.s3.model.Headers;
+import org.lucee.extension.resource.s3.model.ObjectMetadata;
 
 import lucee.loader.engine.CFMLEngineFactory;
 import lucee.loader.util.Util;

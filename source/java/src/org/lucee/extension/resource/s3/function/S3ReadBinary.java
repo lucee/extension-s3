@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Util;
 
-import com.amazonaws.services.s3.model.S3Object;
+import org.lucee.extension.resource.s3.model.S3Object;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;

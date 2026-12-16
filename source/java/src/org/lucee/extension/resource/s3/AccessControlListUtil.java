@@ -23,14 +23,14 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
-import com.amazonaws.services.s3.model.AccessControlList;
-import com.amazonaws.services.s3.model.CannedAccessControlList;
-import com.amazonaws.services.s3.model.CanonicalGrantee;
-import com.amazonaws.services.s3.model.EmailAddressGrantee;
-import com.amazonaws.services.s3.model.Grant;
-import com.amazonaws.services.s3.model.Grantee;
-import com.amazonaws.services.s3.model.GroupGrantee;
-import com.amazonaws.services.s3.model.Permission;
+import org.lucee.extension.resource.s3.model.AccessControlList;
+import org.lucee.extension.resource.s3.model.CannedAccessControlList;
+import org.lucee.extension.resource.s3.model.CanonicalGrantee;
+import org.lucee.extension.resource.s3.model.EmailAddressGrantee;
+import org.lucee.extension.resource.s3.model.Grant;
+import org.lucee.extension.resource.s3.model.Grantee;
+import org.lucee.extension.resource.s3.model.GroupGrantee;
+import org.lucee.extension.resource.s3.model.Permission;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;

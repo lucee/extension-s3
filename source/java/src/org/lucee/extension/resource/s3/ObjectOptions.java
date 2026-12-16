@@ -4,11 +4,11 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.amazonaws.services.s3.Headers;
-import com.amazonaws.services.s3.model.CopyObjectRequest;
-import com.amazonaws.services.s3.model.InitiateMultipartUploadRequest;
-import com.amazonaws.services.s3.model.ObjectMetadata;
-import com.amazonaws.services.s3.model.PutObjectRequest;
+import org.lucee.extension.resource.s3.model.Headers;
+import org.lucee.extension.resource.s3.model.CopyObjectRequest;
+import org.lucee.extension.resource.s3.model.InitiateMultipartUploadRequest;
+import org.lucee.extension.resource.s3.model.ObjectMetadata;
+import org.lucee.extension.resource.s3.model.PutObjectRequest;
 
 /**
  * Optional properties for an object that is written or copied: user metadata, the standard HTTP

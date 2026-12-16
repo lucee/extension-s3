@@ -20,8 +20,8 @@ package org.lucee.extension.resource.s3;
 import java.io.IOException;
 import java.util.Map;
 
-import com.amazonaws.AmazonServiceException;
-import com.amazonaws.services.s3.model.AmazonS3Exception;
+import org.lucee.extension.resource.s3.model.AmazonServiceException;
+import org.lucee.extension.resource.s3.model.AmazonS3Exception;
 
 public class S3Exception extends IOException {
 

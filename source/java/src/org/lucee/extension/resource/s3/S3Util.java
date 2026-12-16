@@ -5,7 +5,7 @@ import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.List;
 
-import com.amazonaws.services.s3.model.S3Object;
+import org.lucee.extension.resource.s3.model.S3Object;
 
 import lucee.commons.io.res.Resource;
 import lucee.loader.engine.CFMLEngine;
@@ -48,11 +48,11 @@ public class S3Util {
 	public static boolean isRequestTimeout(Throwable t) {
 		int depth = 0;
 		while (t != null && depth++ < 20) {
-			if (t instanceof com.amazonaws.http.timers.client.ClientExecutionTimeoutException) return true;
+			if (t instanceof software.amazon.awssdk.core.exception.ApiCallTimeoutException || t instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException) return true;
 			String name = t.getClass().getName();
-			if (name.equals("com.amazonaws.http.timers.request.HttpRequestTimeoutException") || name.endsWith(".ClientExecutionTimeoutException")) return true;
+			if (name.endsWith(".HttpRequestTimeoutException") || name.endsWith(".ClientExecutionTimeoutException")) return true;
 			String msg = t.getMessage();
-			if (msg != null && (msg.contains("did not complete before the request timeout configuration")
+			if (msg != null && (msg.contains("did not complete before the request timeout configuration") || msg.contains("did not complete before the specified timeout configuration")
 					|| msg.contains("Client execution did not complete before the specified timeout configuration")))
 				return true;
 			if (t.getCause() == t) break;

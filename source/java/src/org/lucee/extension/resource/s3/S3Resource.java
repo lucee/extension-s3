@@ -27,7 +27,7 @@ import java.util.List;
 import org.lucee.extension.resource.ResourceSupport;
 import org.lucee.extension.resource.s3.info.S3Info;
 
-import com.amazonaws.services.s3.model.CannedAccessControlList;
+import org.lucee.extension.resource.s3.model.CannedAccessControlList;
 
 import lucee.commons.io.res.Resource;
 import lucee.commons.io.res.ResourceProvider;

@@ -5,9 +5,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.lucee.extension.resource.s3.S3Exception;
 
-import com.amazonaws.regions.Regions;
-
 import lucee.loader.util.Util;
+import software.amazon.awssdk.regions.RegionMetadata;
 
 public class RegionFactory {
 
@@ -18,14 +17,22 @@ public class RegionFactory {
 	private static Map<String, Region> regions = new ConcurrentHashMap<>();
 
 	static {
+		regions.put(US_EAST_1.getName(), US_EAST_1);
+		regions.put(US_EAST_2.getName(), US_EAST_2);
 		Region rr;
-		for (Regions r: Regions.values()) {
-			rr = new Region(r.getName().toLowerCase());
-			regions.put(r.getName().toLowerCase(), rr);
-			regions.put(r.toString().toLowerCase(), rr);
-			regions.put(r.getDescription().toLowerCase(), rr);
-			regions.put(r.name().toLowerCase(), rr);
+		String id;
+		for (software.amazon.awssdk.regions.Region r: software.amazon.awssdk.regions.Region.regions()) {
+			id = r.id().toLowerCase();
+			if (r.isGlobalRegion()) continue;
+			rr = regions.get(id);
+			if (rr == null) regions.put(id, rr = new Region(id));
+			// the names the SDK v1 Regions enum accepted as well: US_EAST_1 and "US East (N. Virginia)"
+			regions.putIfAbsent(id.replace('-', '_'), rr);
+			RegionMetadata md = r.metadata();
+			if (md != null && !Util.isEmpty(md.description(), true)) regions.putIfAbsent(md.description().toLowerCase(), rr);
 		}
+		Region gov = regions.get("us-gov-west-1");
+		if (gov != null) regions.putIfAbsent("govcloud", gov);
 
 		regions.put("us", US_EAST_1);
 	}

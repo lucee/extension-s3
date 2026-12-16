@@ -17,9 +17,9 @@ import java.util.TreeMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import com.amazonaws.auth.AWSCredentials;
-import com.amazonaws.auth.AWSSessionCredentials;
-import com.amazonaws.services.s3.model.CannedAccessControlList;
+import org.lucee.extension.resource.s3.model.AWSCredentials;
+import org.lucee.extension.resource.s3.model.AWSSessionCredentials;
+import org.lucee.extension.resource.s3.model.CannedAccessControlList;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;

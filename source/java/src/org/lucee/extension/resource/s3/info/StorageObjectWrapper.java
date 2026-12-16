@@ -30,9 +30,9 @@ import java.util.Map.Entry;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Exception;
 
-import com.amazonaws.services.s3.model.ObjectMetadata;
-import com.amazonaws.services.s3.model.Owner;
-import com.amazonaws.services.s3.model.S3ObjectSummary;
+import org.lucee.extension.resource.s3.model.ObjectMetadata;
+import org.lucee.extension.resource.s3.model.Owner;
+import org.lucee.extension.resource.s3.model.S3ObjectSummary;
 
 import lucee.commons.io.log.Log;
 import lucee.loader.engine.CFMLEngineFactory;

@@ -2,21 +2,20 @@ package org.lucee.extension.resource.s3;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.apache.http.conn.ConnectionPoolTimeoutException;
-
-import com.amazonaws.Request;
-import com.amazonaws.Response;
-import com.amazonaws.AmazonWebServiceRequest;
-import com.amazonaws.handlers.RequestHandler2;
-
 import lucee.commons.io.log.Log;
+import software.amazon.awssdk.core.interceptor.Context;
+import software.amazon.awssdk.core.interceptor.ExecutionAttribute;
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 
 /**
  * Tracks in-flight HTTP requests and logs when the connection pool is under pressure or exhausted.
  */
-final class S3HttpPoolMonitor extends RequestHandler2 {
+final class S3HttpPoolMonitor implements ExecutionInterceptor {
 
 	private static final long WARN_INTERVAL_MS = 60_000L;
+	// set while an attempt of the execution is counted as in flight
+	private static final ExecutionAttribute<Boolean> IN_FLIGHT = new ExecutionAttribute<>("LuceeS3InFlight");
 
 	private final int maxConnections;
 	private final double warnUtilization;
@@ -32,23 +31,15 @@ final class S3HttpPoolMonitor extends RequestHandler2 {
 		this.clientLabel = clientLabel;
 	}
 
-	/**
-	 * applies the request timeout of the current call (argument requestTimeout of the functions) to
-	 * every request: the limit of one HTTP attempt and of the whole request including the retries
-	 */
-	@Override
-	public AmazonWebServiceRequest beforeExecution(AmazonWebServiceRequest request) {
-		Long timeout = S3Util.getRequestTimeout();
-		if (timeout != null && request != null) {
-			int ms = (int) Math.min(timeout.longValue(), Integer.MAX_VALUE);
-			request.setSdkRequestTimeout(ms);
-			request.setSdkClientExecutionTimeout(ms);
-		}
-		return request;
+	int getInFlight() {
+		return inFlight.get();
 	}
 
 	@Override
-	public void beforeRequest(Request<?> request) {
+	public void beforeTransmission(Context.BeforeTransmission context, ExecutionAttributes attrs) {
+		// a retry after an attempt that failed before a response was received is still the same request in flight
+		if (Boolean.TRUE.equals(attrs.getAttribute(IN_FLIGHT))) return;
+		attrs.putAttribute(IN_FLIGHT, Boolean.TRUE);
 		int current = inFlight.incrementAndGet();
 		if (log == null || warnUtilization <= 0D) return;
 
@@ -71,13 +62,14 @@ final class S3HttpPoolMonitor extends RequestHandler2 {
 	}
 
 	@Override
-	public void afterResponse(Request<?> request, Response<?> response) {
-		inFlight.decrementAndGet();
+	public void afterTransmission(Context.AfterTransmission context, ExecutionAttributes attrs) {
+		done(attrs);
 	}
 
 	@Override
-	public void afterError(Request<?> request, Response<?> response, Exception e) {
-		inFlight.decrementAndGet();
+	public void onExecutionFailure(Context.FailedExecution context, ExecutionAttributes attrs) {
+		done(attrs);
+		Throwable e = context.exception();
 		if (log == null || e == null) return;
 		if (isPoolTimeout(e)) {
 			log.log(Log.LEVEL_ERROR, "S3",
@@ -87,11 +79,21 @@ final class S3HttpPoolMonitor extends RequestHandler2 {
 		}
 	}
 
+	private void done(ExecutionAttributes attrs) {
+		if (Boolean.TRUE.equals(attrs.getAttribute(IN_FLIGHT))) {
+			attrs.putAttribute(IN_FLIGHT, Boolean.FALSE);
+			inFlight.decrementAndGet();
+		}
+	}
+
 	static boolean isPoolTimeout(Throwable e) {
-		while (e != null) {
-			if (e instanceof ConnectionPoolTimeoutException) return true;
+		int depth = 0;
+		while (e != null && depth++ < 20) {
+			String name = e.getClass().getName();
+			if (name.endsWith(".ConnectionPoolTimeoutException") || name.endsWith(".ConnectionRequestTimeoutException")) return true;
 			String msg = e.getMessage();
-			if (msg != null && msg.indexOf("Timeout waiting for connection from pool") != -1) return true;
+			if (msg != null && (msg.indexOf("Timeout waiting for connection from pool") != -1 || msg.indexOf("Timeout deadline") != -1 && msg.indexOf("lease") != -1)) return true;
+			if (e.getCause() == e) break;
 			e = e.getCause();
 		}
 		return false;

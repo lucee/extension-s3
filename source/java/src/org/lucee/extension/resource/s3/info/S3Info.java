@@ -21,7 +21,7 @@ package org.lucee.extension.resource.s3.info;
 import org.lucee.extension.resource.s3.S3Exception;
 import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 
-import com.amazonaws.services.s3.model.Owner;
+import org.lucee.extension.resource.s3.model.Owner;
 
 import lucee.runtime.type.Struct;
 

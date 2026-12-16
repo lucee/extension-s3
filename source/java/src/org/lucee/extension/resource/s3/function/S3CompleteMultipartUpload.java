@@ -10,8 +10,8 @@ import java.util.Set;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Util;
 
-import com.amazonaws.services.s3.model.CompleteMultipartUploadResult;
-import com.amazonaws.services.s3.model.PartETag;
+import org.lucee.extension.resource.s3.model.CompleteMultipartUploadResult;
+import org.lucee.extension.resource.s3.model.PartETag;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;

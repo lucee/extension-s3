@@ -7,7 +7,7 @@ import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3DeleteResult;
 import org.lucee.extension.resource.s3.S3Util;
 
-import com.amazonaws.services.s3.model.DeleteObjectsRequest.KeyVersion;
+import org.lucee.extension.resource.s3.model.DeleteObjectsRequest.KeyVersion;
 
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;

@@ -3,8 +3,8 @@ package org.lucee.extension.resource.s3.info;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Exception;
 
-import com.amazonaws.services.s3.model.Bucket;
-import com.amazonaws.services.s3.model.Owner;
+import org.lucee.extension.resource.s3.model.Bucket;
+import org.lucee.extension.resource.s3.model.Owner;
 
 import lucee.commons.io.log.Log;
 import lucee.runtime.type.Array;

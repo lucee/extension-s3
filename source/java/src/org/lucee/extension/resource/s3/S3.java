@@ -37,63 +37,63 @@ import org.lucee.extension.resource.s3.region.RegionFactory;
 import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 import org.lucee.extension.resource.s3.util.XMLUtil;
 
-import com.amazonaws.AmazonServiceException;
-import com.amazonaws.HttpMethod;
-import com.amazonaws.services.s3.Headers;
-import com.amazonaws.services.s3.model.AccessControlList;
-import com.amazonaws.services.s3.model.AmazonS3Exception;
-import com.amazonaws.services.s3.model.Bucket;
-import com.amazonaws.services.s3.model.CanonicalGrantee;
-import com.amazonaws.services.s3.model.CannedAccessControlList;
-import com.amazonaws.services.s3.model.CompleteMultipartUploadRequest;
-import com.amazonaws.services.s3.model.CopyObjectRequest;
-import com.amazonaws.services.s3.model.CopyPartRequest;
-import com.amazonaws.services.s3.model.CopyPartResult;
-import com.amazonaws.services.s3.model.GetObjectMetadataRequest;
-import com.amazonaws.services.s3.model.AbortMultipartUploadRequest;
-import com.amazonaws.services.s3.model.CreateBucketRequest;
-import com.amazonaws.services.s3.model.DeleteObjectsRequest;
-import com.amazonaws.services.s3.model.MultiObjectDeleteException;
-import com.amazonaws.services.s3.model.MultiObjectDeleteException.DeleteError;
-import com.amazonaws.services.s3.model.GetObjectRequest;
-import com.amazonaws.services.s3.model.DeleteObjectsRequest.KeyVersion;
-import com.amazonaws.services.s3.model.GeneratePresignedUrlRequest;
-import com.amazonaws.services.s3.model.Grant;
-import com.amazonaws.services.s3.model.Grantee;
-import com.amazonaws.services.s3.model.GroupGrantee;
-import com.amazonaws.services.s3.model.InitiateMultipartUploadRequest;
-import com.amazonaws.services.s3.model.InitiateMultipartUploadResult;
-import com.amazonaws.services.s3.model.ListObjectsRequest;
-import com.amazonaws.services.s3.model.ListVersionsRequest;
-import com.amazonaws.services.s3.model.ObjectListing;
-import com.amazonaws.services.s3.model.ObjectMetadata;
-import com.amazonaws.services.s3.model.Owner;
-import com.amazonaws.services.s3.model.ListMultipartUploadsRequest;
-import com.amazonaws.services.s3.model.MultipartUploadListing;
-import com.amazonaws.services.s3.model.ListPartsRequest;
-import com.amazonaws.services.s3.model.PartListing;
-import com.amazonaws.services.s3.model.PartSummary;
-import com.amazonaws.services.s3.model.MultipartUpload;
-import com.amazonaws.services.s3.model.CompleteMultipartUploadResult;
-import com.amazonaws.services.s3.model.AbortMultipartUploadRequest;
-import com.amazonaws.services.s3.model.PartETag;
-import com.amazonaws.services.s3.model.Permission;
-import com.amazonaws.services.s3.model.PutObjectRequest;
-import com.amazonaws.services.s3.model.ResponseHeaderOverrides;
-import com.amazonaws.services.s3.model.S3Object;
-import com.amazonaws.services.s3.model.S3ObjectSummary;
-import com.amazonaws.services.s3.model.S3VersionSummary;
-import com.amazonaws.services.s3.model.SSEAlgorithm;
-import com.amazonaws.services.s3.model.SSEAwsKeyManagementParams;
-import com.amazonaws.services.s3.model.SSECustomerKey;
-import com.amazonaws.services.s3.model.UploadPartRequest;
-import com.amazonaws.services.s3.model.UploadPartResult;
-import com.amazonaws.services.s3.model.VersionListing;
+import org.lucee.extension.resource.s3.model.AmazonServiceException;
+import org.lucee.extension.resource.s3.model.HttpMethod;
+import org.lucee.extension.resource.s3.model.Headers;
+import org.lucee.extension.resource.s3.model.AccessControlList;
+import org.lucee.extension.resource.s3.model.AmazonS3Exception;
+import org.lucee.extension.resource.s3.model.Bucket;
+import org.lucee.extension.resource.s3.model.CanonicalGrantee;
+import org.lucee.extension.resource.s3.model.CannedAccessControlList;
+import org.lucee.extension.resource.s3.model.CompleteMultipartUploadRequest;
+import org.lucee.extension.resource.s3.model.CopyObjectRequest;
+import org.lucee.extension.resource.s3.model.CopyPartRequest;
+import org.lucee.extension.resource.s3.model.CopyPartResult;
+import org.lucee.extension.resource.s3.model.GetObjectMetadataRequest;
+import org.lucee.extension.resource.s3.model.AbortMultipartUploadRequest;
+import org.lucee.extension.resource.s3.model.CreateBucketRequest;
+import org.lucee.extension.resource.s3.model.DeleteObjectsRequest;
+import org.lucee.extension.resource.s3.model.MultiObjectDeleteException;
+import org.lucee.extension.resource.s3.model.MultiObjectDeleteException.DeleteError;
+import org.lucee.extension.resource.s3.model.GetObjectRequest;
+import org.lucee.extension.resource.s3.model.DeleteObjectsRequest.KeyVersion;
+import org.lucee.extension.resource.s3.model.GeneratePresignedUrlRequest;
+import org.lucee.extension.resource.s3.model.Grant;
+import org.lucee.extension.resource.s3.model.Grantee;
+import org.lucee.extension.resource.s3.model.GroupGrantee;
+import org.lucee.extension.resource.s3.model.InitiateMultipartUploadRequest;
+import org.lucee.extension.resource.s3.model.InitiateMultipartUploadResult;
+import org.lucee.extension.resource.s3.model.ListObjectsRequest;
+import org.lucee.extension.resource.s3.model.ListVersionsRequest;
+import org.lucee.extension.resource.s3.model.ObjectListing;
+import org.lucee.extension.resource.s3.model.ObjectMetadata;
+import org.lucee.extension.resource.s3.model.Owner;
+import org.lucee.extension.resource.s3.model.ListMultipartUploadsRequest;
+import org.lucee.extension.resource.s3.model.MultipartUploadListing;
+import org.lucee.extension.resource.s3.model.ListPartsRequest;
+import org.lucee.extension.resource.s3.model.PartListing;
+import org.lucee.extension.resource.s3.model.PartSummary;
+import org.lucee.extension.resource.s3.model.MultipartUpload;
+import org.lucee.extension.resource.s3.model.CompleteMultipartUploadResult;
+import org.lucee.extension.resource.s3.model.AbortMultipartUploadRequest;
+import org.lucee.extension.resource.s3.model.PartETag;
+import org.lucee.extension.resource.s3.model.Permission;
+import org.lucee.extension.resource.s3.model.PutObjectRequest;
+import org.lucee.extension.resource.s3.model.ResponseHeaderOverrides;
+import org.lucee.extension.resource.s3.model.S3Object;
+import org.lucee.extension.resource.s3.model.S3ObjectSummary;
+import org.lucee.extension.resource.s3.model.S3VersionSummary;
+import org.lucee.extension.resource.s3.model.SSEAlgorithm;
+import org.lucee.extension.resource.s3.model.SSEAwsKeyManagementParams;
+import org.lucee.extension.resource.s3.model.SSECustomerKey;
+import org.lucee.extension.resource.s3.model.UploadPartRequest;
+import org.lucee.extension.resource.s3.model.UploadPartResult;
+import org.lucee.extension.resource.s3.model.VersionListing;
 
 import lucee.commons.io.log.Log;
 import lucee.commons.io.res.Resource;
-import com.amazonaws.auth.AWSCredentials;
-import com.amazonaws.AmazonClientException;
+import org.lucee.extension.resource.s3.model.AWSCredentials;
+import org.lucee.extension.resource.s3.model.AmazonClientException;
 import lucee.loader.engine.CFMLEngine;
 import lucee.loader.engine.CFMLEngineFactory;
 import lucee.loader.util.Util;
@@ -649,7 +649,6 @@ public class S3 {
 	}
 
 	public String getAccessKeyId() {
-		com.amazonaws.util.AWSRequestMetrics d;
 		return accessKeyId;
 	}
 
@@ -2193,7 +2192,7 @@ public class S3 {
 	 * @param ignoreMissing if true, a bucket that does not exist is not an error
 	 */
 	public void deleteRaw(String bucketName, boolean force, boolean ignoreMissing) throws S3Exception {
-		// com.amazonaws.services.s3.model.AmazonS3Exception: The bucket you tried to delete is not empty
+		// org.lucee.extension.resource.s3.model.AmazonS3Exception: The bucket you tried to delete is not empty
 
 		bucketName = improveBucketName(bucketName);
 

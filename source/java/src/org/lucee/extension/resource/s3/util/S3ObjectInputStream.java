@@ -4,7 +4,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
-import com.amazonaws.services.s3.model.S3Object;
+import org.lucee.extension.resource.s3.model.S3Object;
 
 /**
  * Input stream that releases the parent {@link S3Object} (and its HTTP connection) when closed.

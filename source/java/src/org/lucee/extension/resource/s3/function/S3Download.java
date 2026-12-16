@@ -12,7 +12,7 @@ import java.util.Arrays;
 import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Util;
 
-import com.amazonaws.services.s3.model.S3Object;
+import org.lucee.extension.resource.s3.model.S3Object;
 
 import lucee.commons.io.res.Resource;
 import lucee.commons.lang.types.RefInteger;

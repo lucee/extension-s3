@@ -6,7 +6,7 @@ import org.lucee.extension.resource.s3.S3;
 import org.lucee.extension.resource.s3.S3Exception;
 import org.lucee.extension.resource.s3.region.RegionFactory.Region;
 
-import com.amazonaws.services.s3.model.Owner;
+import org.lucee.extension.resource.s3.model.Owner;
 
 import lucee.commons.io.log.Log;
 import lucee.loader.engine.CFMLEngineFactory;
