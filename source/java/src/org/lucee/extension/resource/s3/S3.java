@@ -42,7 +42,9 @@ import static org.lucee.extension.resource.s3.AmazonS3Client.errorCode;
 import static org.lucee.extension.resource.s3.AmazonS3Client.errorMessage;
 import static org.lucee.extension.resource.s3.AmazonS3Client.ovr;
 
+import software.amazon.awssdk.auth.credentials.AwsCredentials;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
+import software.amazon.awssdk.services.s3.model.ListBucketsResponse;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.exception.SdkException;
@@ -1289,7 +1291,7 @@ public class S3 {
 		String region = postPolicyRegion(remote);
 		String url = postPolicyURL(remote, region);
 
-		AWSCredentials credentials;
+		AwsCredentials credentials;
 		AmazonS3Client client = getAmazonS3(remote, region);
 		try {
 			credentials = client.getCredentials();
@@ -1486,12 +1488,12 @@ public class S3 {
 			if (cache.buckets == null || !isFresh(cache.buckets.cachedAt)) {
 				client = getAmazonS3(null, null);
 
-				List<Bucket> s3buckets = client.listBuckets();
+				ListBucketsResponse s3buckets = listBuckets(client);
 				if (log != null) log.debug("S3", "list buckets (recursive:" + recursive + ";listPseudoFolder:" + listPseudoFolder + ")");
 				long now = System.currentTimeMillis();
 				cache.buckets = new ValidUntilMap<S3BucketWrapper>(now);
-				for (Bucket s3b: s3buckets) {
-					cache.buckets.put(s3b.getName(), new S3BucketWrapper(this, s3b, now, log));
+				for (Bucket s3b: s3buckets.buckets()) {
+					cache.buckets.put(s3b.name(), new S3BucketWrapper(this, s3b, s3buckets.owner(), now, log));
 				}
 			}
 
@@ -1523,34 +1525,20 @@ public class S3 {
 		List<ResponseInputStream<GetObjectResponse>> list = new ArrayList<>();
 		try {
 
-			ListObjectsRequest lor = new ListObjectsRequest();
-			lor.setBucketName(bucketName);
-			lor.setMaxKeys(2);
-
-			ObjectListing objects = client.listObjects(lor);
-
-			/* Recursively delete all the objects inside given bucket */
+			ListObjectsV2Request.Builder lor = ListObjectsV2Request.builder().bucket(bucketName).maxKeys(2).fetchOwner(true);
+			ListObjectsV2Response objects = listObjects(client, lor);
 			int sum = 0;
 			while (true) {
-				if (objects != null) {
-					List<S3Object> summeries = objects.getObjectSummaries();
-					if (summeries != null) {
-						sum += summeries.size();
-						// we do it already here to avoid a OOME later on
-						if (sum >= warnThreshold) logThreshold(sum, bucketName);
-						for (S3Object summary: summeries) {
-							fixBackBlazeBug(summary, bucketName);
-							if (log != null) log.debug("S3", "get [" + bucketName + "/" + summary.getKey() + "]");
-							list.add(client.getObject(bucketName, summary.getKey()));
-						}
-						if (objects.isTruncated()) {
-							objects = client.listNextBatchOfObjects(objects);
-						}
-						else {
-							break;
-						}
-					}
+				List<S3Object> summeries = objects.contents();
+				sum += summeries.size();
+				if (sum >= warnThreshold) logThreshold(sum, bucketName);
+				for (S3Object summary: summeries) {
+					if (log != null) log.debug("S3", "get [" + bucketName + "/" + summary.key() + "]");
+					GetObjectRequest gor = GetObjectRequest.builder().bucket(bucketName).key(summary.key()).overrideConfiguration(ovr()).build();
+					list.add(client.call(c -> c.getObject(gor)));
 				}
+				if (!Boolean.TRUE.equals(objects.isTruncated())) break;
+				objects = listObjects(client, lor.continuationToken(objects.nextContinuationToken()));
 			}
 			if (log != null) log.debug("S3", "list objects (" + sum + ") for [" + bucketName + "/" + "]");
 			return list;
@@ -1594,21 +1582,18 @@ public class S3 {
 			final Key ownerKey = creator.createKey("owner");
 			Query qry = eng.getCreationUtil().createQuery(new Key[] { nameKey, ownerKey, lastModified }, 0, "buckets");
 
-			List<Bucket> listBuckets = client.listBuckets();
-
-			if (listBuckets != null && listBuckets.size() > 0) {
+			ListBucketsResponse listBuckets = listBuckets(client);
+			if (!listBuckets.buckets().isEmpty()) {
 				int row;
-				Owner owner;
-				for (Bucket b: listBuckets) {
+				Owner owner = listBuckets.owner();
+				for (Bucket b: listBuckets.buckets()) {
 					if (b == null) continue;
-					// buckets that are not part of the configured region set are not visible
-					String name = toLogicalBucket(b.getName());
+					String name = toLogicalBucket(b.name());
 					if (name == null) continue;
 					row = qry.addRow();
 					qry.setAt(nameKey, row, name);
-					owner = b.getOwner();
-					if (owner != null) qry.setAt(ownerKey, row, owner.getDisplayName());
-					qry.setAt(lastModified, row, b.getCreationDate());
+					if (owner != null) qry.setAt(ownerKey, row, owner.displayName());
+					qry.setAt(lastModified, row, toDate(b.creationDate()));
 				}
 			}
 
@@ -1651,31 +1636,25 @@ public class S3 {
 			final Key isPrefix = creator.createKey("isPrefix");
 			final Key[] columns = new Key[] { objectName, size, lastModified, owner, eTag, storageClass, isPrefix };
 			Query qry = listener == null ? eng.getCreationUtil().createQuery(columns, 0, "buckets") : null;
-			ListObjectsRequest lor = new ListObjectsRequest();
-			lor.setBucketName(bucketName);
-			if (!Util.isEmpty(prefix)) lor.setPrefix(prefix);
+			ListObjectsV2Request.Builder lor = ListObjectsV2Request.builder().bucket(bucketName).fetchOwner(true);
+			if (!Util.isEmpty(prefix)) lor.prefix(prefix);
 
 			if (maxKeys < 1 || maxKeys > 1000) throw new S3Exception("invalid maxKeys [" + maxKeys + "] must be an number between 1 and 1000");
 			if (maxResults < 0) throw new S3Exception("invalid maxResults [" + maxResults + "] must be a number of 0 or more");
 			// no need to ask for more than we want to return
-			lor.setMaxKeys(maxResults > 0 && maxResults < maxKeys ? (int) maxResults : maxKeys);
-			if (!Util.isEmpty(delimiter)) lor.setDelimiter(delimiter);
-			// a ListObjects (v1) request names this parameter "marker", the result starts after that key
-			if (!Util.isEmpty(startAfter)) lor.setMarker(startAfter);
-
-			ObjectListing objects = client.listObjects(lor);
-			/* Recursively delete all the objects inside given bucket */
-
-			if (objects != null && objects.getObjectSummaries() != null) {
+			lor.maxKeys(maxResults > 0 && maxResults < maxKeys ? (int) maxResults : maxKeys);
+			if (!Util.isEmpty(delimiter)) lor.delimiter(delimiter);
+			if (!Util.isEmpty(startAfter)) lor.startAfter(startAfter);
+			ListObjectsV2Response objects = listObjects(client, lor);
+			{
 				int row, sum = 0;
 				long remaining = maxResults > 0 ? maxResults : Long.MAX_VALUE;
 				List<S3Object> summeries;
-				List<String> prefixes;
+				List<CommonPrefix> prefixes;
 				Owner o;
 				while (true) {
-					summeries = objects.getObjectSummaries();
-					prefixes = objects.getCommonPrefixes();
-					if (prefixes == null) prefixes = new ArrayList<String>();
+					summeries = objects.contents();
+					prefixes = objects.commonPrefixes();
 					if (listener != null) qry = eng.getCreationUtil().createQuery(columns, 0, "buckets");
 
 					// objects and common prefixes of a page are returned separately by S3, add them in the order of the keys
@@ -1683,22 +1662,21 @@ public class S3 {
 					S3Object summary;
 					while (remaining > 0 && (io < summeries.size() || ip < prefixes.size())) {
 						summary = io < summeries.size() ? summeries.get(io) : null;
-						if (summary != null) fixBackBlazeBug(summary, bucketName);
-						if (summary == null || (ip < prefixes.size() && prefixes.get(ip).compareTo(summary.getKey()) < 0)) {
+						if (summary == null || (ip < prefixes.size() && prefixes.get(ip).prefix().compareTo(summary.key()) < 0)) {
 							row = qry.addRow();
-							qry.setAt(objectName, row, prefixes.get(ip++));
+							qry.setAt(objectName, row, prefixes.get(ip++).prefix());
 							qry.setAt(isPrefix, row, Boolean.TRUE);
 						}
 						else {
 							io++;
 							row = qry.addRow();
-							qry.setAt(objectName, row, summary.getKey());
-							qry.setAt(lastModified, row, summary.getLastModified());
-							qry.setAt(size, row, summary.getSize());
-							o = summary.getOwner();
-							if (o != null) qry.setAt(owner, row, o.getDisplayName());
-							qry.setAt(eTag, row, summary.getETag());
-							qry.setAt(storageClass, row, summary.getStorageClass());
+							qry.setAt(objectName, row, summary.key());
+							qry.setAt(lastModified, row, toDate(summary.lastModified()));
+							qry.setAt(size, row, summary.size() == null ? 0L : summary.size().longValue());
+							o = summary.owner();
+							if (o != null) qry.setAt(owner, row, o.displayName());
+							qry.setAt(eTag, row, removeQuotes(summary.eTag()));
+							qry.setAt(storageClass, row, summary.storageClassAsString());
 							qry.setAt(isPrefix, row, Boolean.FALSE);
 						}
 						remaining--;
@@ -1706,10 +1684,9 @@ public class S3 {
 					sum += qry.getRecordcount();
 					if (sum >= warnThreshold) logThreshold(sum, bucketName);
 
-					if (objects.isTruncated() && remaining > 0) {
+					if (Boolean.TRUE.equals(objects.isTruncated()) && remaining > 0) {
 						if (listener != null && !listener.invoke(qry)) break;
-						objects = client.listNextBatchOfObjects(objects);
-						if (objects == null) break;
+						objects = listObjects(client, lor.continuationToken(objects.nextContinuationToken()));
 					}
 					else {
 						if (listener != null) listener.invoke(qry);
@@ -4416,6 +4393,36 @@ public class S3 {
 	/**
 	 * an ETag without the surrounding quotes (as SDK v1 returned it)
 	 */
+	/**
+	 * one page of a listing (ListObjectsV2), the next page with the continuation token of the response set on the
+	 * builder
+	 */
+	static ListObjectsV2Response listObjects(AmazonS3Client client, ListObjectsV2Request.Builder b) {
+		ListObjectsV2Request req = b.overrideConfiguration(ovr()).build();
+		return client.call(c -> c.listObjectsV2(req));
+	}
+
+	/**
+	 * all buckets of the account and its owner (all pages)
+	 */
+	static ListBucketsResponse listBuckets(AmazonS3Client client) {
+		ListBucketsResponse first = null;
+		List<Bucket> all = null;
+		String token = null;
+		do {
+			final String t = token;
+			ListBucketsResponse r = client.call(c -> c.listBuckets(b -> b.continuationToken(t).overrideConfiguration(ovr())));
+			if (first == null) first = r;
+			else {
+				if (all == null) all = new ArrayList<Bucket>(first.buckets());
+				all.addAll(r.buckets());
+			}
+			token = r.continuationToken();
+		}
+		while (token != null && !token.isEmpty());
+		return all == null ? first : first.toBuilder().buckets(all).continuationToken(null).build();
+	}
+
 	static Date toDate(java.time.Instant i) {
 		return i == null ? null : Date.from(i);
 	}
