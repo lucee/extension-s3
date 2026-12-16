@@ -3329,6 +3329,8 @@ public class S3 {
 		// send request to S3 to create folder
 
 		if (file.length() >= maxSize) {
+			String uploadId = null;
+			boolean completed = false;
 			try {
 				// Create a list of ETag objects. You retrieve ETags for each object part uploaded,
 				// then, after each individual part has been uploaded, pass the list of ETags to
@@ -3343,7 +3345,7 @@ public class S3 {
 				if (ct != null) initBuilder.contentType(ct);
 				if (opts != null) opts.applyTo(initBuilder);
 				CreateMultipartUploadRequest initRequest = initBuilder.build();
-				String uploadId = client.call(c -> c.createMultipartUpload(initRequest)).uploadId();
+				uploadId = client.call(c -> c.createMultipartUpload(initRequest)).uploadId();
 
 				// Upload the file parts.
 				long filePosition = 0;
@@ -3366,6 +3368,7 @@ public class S3 {
 
 				// Complete the multipart upload.
 				completeMultipartUpload(client, bucketName, objectName, uploadId, partETags);
+				completed = true;
 				if (acl != null) {
 					setAccessControlListRaw(client, bucketName, objectName, acl);
 				}
@@ -3380,6 +3383,15 @@ public class S3 {
 				else throw toS3Exception(ase);
 			}
 			finally {
+				// a failed upload is aborted, so its parts are not kept (and billed)
+				if (uploadId != null && !completed) {
+					try {
+						abortMultipartUpload(client, bucketName, objectName, uploadId);
+					}
+					catch (Exception e) {
+						if (log != null) log.error("S3", "could not abort the multipart upload [" + uploadId + "] of [" + bucketName + "/" + objectName + "]", e);
+					}
+				}
 				client.release();
 			}
 
