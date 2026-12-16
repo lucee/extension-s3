@@ -148,6 +148,10 @@
         <tstamp>
             <format property="NOW" pattern="yyyy-MM-dd HH:mm:ss" />
         </tstamp>
+        <!-- Maven coordinate Lucee loads the extension classes from. The ":compile" scope makes Lucee follow
+             only compile-scoped dependencies, so the runtime-scoped Netty client of the AWS SDK is not resolved
+             (Lucee does not apply POM exclusions). -->
+        <property name="mvnCoordinate" value="${mvnGroupId}:${mvnArtifactId}:${bundleversion}:compile"/>
         <echo file="${dist}/extension/META-INF/MANIFEST.MF">Manifest-Version: 1.0
 Built-Date: ${NOW}
 version: "${bundleversion}"
@@ -159,7 +163,7 @@ description: "${description}"
 lucee-core-version: "${luceeCoreVersion}"
 release-type: ${releaseType}
 start-bundles: false
-resource: "[{'class':'${class}','maven':'${mvnGroupId}:${mvnArtifactId}:${bundleversion}','scheme':'s3','lock-timeout':'10000'}]"
+resource: "[{'class':'${class}','maven':'${mvnCoordinate}','scheme':'s3','lock-timeout':'10000'}]"
 </echo>
     </target>
   
@@ -179,7 +183,7 @@ resource: "[{'class':'${class}','maven':'${mvnGroupId}:${mvnArtifactId}:${bundle
        <replaceregexp 
           file="${dist}/extension/flds/s3-functions.fld" 
           match="\{maven\}" 
-          replace="${mvnGroupId}:${mvnArtifactId}:${bundleversion}" 
+          replace="${mvnCoordinate}" 
           byline="true"/>
 
 
