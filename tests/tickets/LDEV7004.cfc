@@ -145,7 +145,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 					arrayAppend( names, threadName );
 					thread action="run" name=threadName {
 						try {
-							variables.shared.getObjectMetadata( "ldev7004-bucket", "some/file.txt" );
+							headObject( variables.shared, "ldev7004-bucket", "some/file.txt" );
 							thread.readBody = "ok";
 						}
 						catch ( any e ) {
@@ -169,7 +169,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 			it( title="a SdkClientException caused by a shut down pool is retried, other failures are not", body=function() {
 				var cl = providerClassLoader();
-				var sdkEx = cl.loadClass( "org.lucee.extension.resource.s3.model.SdkClientException" );
+				var sdkEx = cl.loadClass( "software.amazon.awssdk.core.exception.SdkClientException" );
 				// RequestAbortedException is loaded by the class loader of HttpClient (the Apache client inside the AWS SDK client)
 				var inner = innerClient( getClient( "ldev7004-" & createUUID(), "http://127.0.0.1:1", 0, {} ) );
 				var apacheClient = fieldValue( fieldValue( fieldValue( inner, "http" ), "httpClient" ), "delegate" );
@@ -178,15 +178,15 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var stringThrowable = javaCast( "java.lang.Class[]", [ cl.loadClass( "java.lang.String" ), cl.loadClass( "java.lang.Throwable" ) ] );
 
 				var abortedEx = aborted.getConstructor( stringThrowable ).newInstance( javaCast( "java.lang.Object[]", [ "Request execution failed", ise ] ) );
-				var wrapped = sdkEx.getConstructor( stringThrowable ).newInstance( javaCast( "java.lang.Object[]", [ "Unable to execute HTTP request: Request execution failed", abortedEx ] ) );
+				var wrapped = sdkEx.getMethod( "create", stringThrowable ).invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ "Unable to execute HTTP request: Request execution failed", abortedEx ] ) );
 				expect( isPoolShutdown( wrapped ) ).toBeTrue( "RequestAbortedException 'Request execution failed'" );
 
-				var wrappedIse = sdkEx.getConstructor( stringThrowable ).newInstance( javaCast( "java.lang.Object[]", [ "Unable to execute HTTP request: Connection pool shut down", ise ] ) );
+				var wrappedIse = sdkEx.getMethod( "create", stringThrowable ).invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ "Unable to execute HTTP request: Connection pool shut down", ise ] ) );
 				expect( isPoolShutdown( wrappedIse ) ).toBeTrue( "Connection pool shut down" );
 				expect( isPoolShutdown( ise ) ).toBeTrue( "IllegalStateException" );
 
 				var timeout = createObject( "java", "java.net.SocketTimeoutException" ).init( "Read timed out" );
-				var wrappedTimeout = sdkEx.getConstructor( stringThrowable ).newInstance( javaCast( "java.lang.Object[]", [ "Unable to execute HTTP request: Read timed out", timeout ] ) );
+				var wrappedTimeout = sdkEx.getMethod( "create", stringThrowable ).invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ "Unable to execute HTTP request: Read timed out", timeout ] ) );
 				expect( isPoolShutdown( wrappedTimeout ) ).toBeFalse( "read timeout" );
 			});
 
@@ -224,6 +224,15 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		// ssl=false: the local HTTP endpoint in these tests is plain HTTP
 		return get.invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ arguments.key, "secret", arguments.host, region,
 			javaCast( "long", arguments.liveTimeout ), createObject( "java", "java.lang.Boolean" ).TRUE, createObject( "java", "java.lang.Boolean" ).FALSE, httpPool, getPageContext().getConfig().getLog( "application" ) ] ) );
+	}
+
+	/** a HEAD request through the wrapper (AmazonS3Client.call, with the retry after a shut down pool) */
+	private function headObject( required wrapper, required string bucket, required string key ) {
+		var cl = providerClassLoader();
+		var strClass = cl.loadClass( "java.lang.String" );
+		var m = cl.loadClass( "org.lucee.extension.resource.s3.S3" ).getDeclaredMethod( "headObject", javaCast( "java.lang.Class[]", [ clientClass(), strClass, strClass, strClass ] ) );
+		m.setAccessible( true );
+		return m.invoke( javaCast( "null", "" ), javaCast( "java.lang.Object[]", [ arguments.wrapper, arguments.bucket, arguments.key, nullValue() ] ) );
 	}
 
 	/** the inner client (AmazonS3Client$Inner: the SDK client and its HTTP client) of the wrapper */
@@ -298,7 +307,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 	/** true if the connection pool of the inner client is shut down (a request fails with "Connection pool shut down") */
 	private boolean function isShutdown( required inner ) {
 		try {
-			arguments.inner.getObjectMetadata( "ldev7004-bucket", "some/file.txt" );
+			arguments.inner.headObject( "ldev7004-bucket", "some/file.txt" );
 			return false;
 		}
 		catch ( any e ) {

@@ -1513,7 +1513,7 @@ public class S3 {
 			if (cache.buckets == null || !isFresh(cache.buckets.cachedAt)) {
 				client = getAmazonS3(null, null);
 
-				ListBucketsResponse s3buckets = listBuckets(client);
+				ListBucketsResponse s3buckets = client.listBuckets();
 				if (log != null) log.debug("S3", "list buckets (recursive:" + recursive + ";listPseudoFolder:" + listPseudoFolder + ")");
 				long now = System.currentTimeMillis();
 				cache.buckets = new ValidUntilMap<S3BucketWrapper>(now);
@@ -1607,7 +1607,7 @@ public class S3 {
 			final Key ownerKey = creator.createKey("owner");
 			Query qry = eng.getCreationUtil().createQuery(new Key[] { nameKey, ownerKey, lastModified }, 0, "buckets");
 
-			ListBucketsResponse listBuckets = listBuckets(client);
+			ListBucketsResponse listBuckets = client.listBuckets();
 			if (!listBuckets.buckets().isEmpty()) {
 				int row;
 				Owner owner = listBuckets.owner();
@@ -1821,7 +1821,7 @@ public class S3 {
 						AmazonS3Client client = getAmazonS3(null, null);
 						try {
 							if (log != null) log.debug("S3", "list buckets ");
-							ListBucketsResponse buckets = listBuckets(client);
+							ListBucketsResponse buckets = client.listBuckets();
 							for (Bucket b: buckets.buckets()) {
 								// TOD is there a more direct way?
 								if (b.name().equals(bucketName)) {
@@ -3965,7 +3965,7 @@ public class S3 {
 		Object newACL = AccessControlListUtil.toAccessControlList(objACL);
 		AccessControlPolicy oldACL = getACL(client, bucketName, objectName, true);
 		if (newACL instanceof AccessControlPolicy) {
-			Owner aclOwner = oldACL != null ? oldACL.owner() : listBuckets(client).owner();
+			Owner aclOwner = oldACL != null ? oldACL.owner() : client.listBuckets().owner();
 			newACL = ((AccessControlPolicy) newACL).toBuilder().owner(aclOwner).build();
 		}
 
@@ -4354,23 +4354,6 @@ public class S3 {
 	/**
 	 * all buckets of the account and its owner (all pages)
 	 */
-	static ListBucketsResponse listBuckets(AmazonS3Client client) {
-		ListBucketsResponse first = null;
-		List<Bucket> all = null;
-		String token = null;
-		do {
-			final String t = token;
-			ListBucketsResponse r = client.call(c -> c.listBuckets(b -> b.continuationToken(t).overrideConfiguration(ovr())));
-			if (first == null) first = r;
-			else {
-				if (all == null) all = new ArrayList<Bucket>(first.buckets());
-				all.addAll(r.buckets());
-			}
-			token = r.continuationToken();
-		}
-		while (token != null && !token.isEmpty());
-		return all == null ? first : first.toBuilder().buckets(all).continuationToken(null).build();
-	}
 
 	/**
 	 * the metadata of an object (HEAD), versionId null for the latest version
@@ -4793,7 +4776,7 @@ public class S3 {
 			try {
 				client = getAmazonS3(null, null);
 				Region r;
-				for (Bucket b: listBuckets(client).buckets()) {
+				for (Bucket b: client.listBuckets().buckets()) {
 					try {
 						r = RegionFactory.getInstance(getBucketLocation(client, b.name()));
 						if (log != null) log.trace("s3", "cache region [" + r.toString() + "] for bucket [" + b.name() + "]");

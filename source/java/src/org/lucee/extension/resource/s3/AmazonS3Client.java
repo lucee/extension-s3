@@ -379,6 +379,27 @@ public class AmazonS3Client {
 	/////////////////////////////////// execution ///////////////////////////////////
 
 	/**
+	 * all buckets of the account and its owner (all pages merged into one response)
+	 */
+	public software.amazon.awssdk.services.s3.model.ListBucketsResponse listBuckets() {
+		software.amazon.awssdk.services.s3.model.ListBucketsResponse first = null;
+		java.util.List<software.amazon.awssdk.services.s3.model.Bucket> all = null;
+		String token = null;
+		do {
+			final String t = token;
+			software.amazon.awssdk.services.s3.model.ListBucketsResponse r = call(c -> c.listBuckets(b -> b.continuationToken(t).overrideConfiguration(ovr())));
+			if (first == null) first = r;
+			else {
+				if (all == null) all = new java.util.ArrayList<software.amazon.awssdk.services.s3.model.Bucket>(first.buckets());
+				all.addAll(r.buckets());
+			}
+			token = r.continuationToken();
+		}
+		while (token != null && !token.isEmpty());
+		return all == null ? first : first.toBuilder().buckets(all).continuationToken(null).build();
+	}
+
+	/**
 	 * runs an operation with the SDK client of this configuration; if the connection pool of that client turns out to be
 	 * shut down (LDEV-7004), once more with a new one. An error response of the service is thrown as AwsServiceException
 	 * carrying the error code, message and request ids SDK v1 reported (see normalize), other exceptions as they are.
