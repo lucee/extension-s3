@@ -18,6 +18,8 @@
  **/
 package org.lucee.extension.resource.s3.function;
 
+import org.lucee.extension.resource.s3.WriteConditions;
+
 import java.nio.charset.Charset;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -408,6 +410,30 @@ public abstract class S3Function extends BIF {
 	@Override
 	public Object invoke(PageContext pc, Object[] args) throws PageException {
 		int count = argumentCount();
+		// LDEV-7163: s3Write and s3Upload accept ifNoneMatch and ifMatch after requestTimeout
+		WriteConditions conditions = null;
+		boolean conditional = this instanceof S3Write || this instanceof S3Upload;
+		if (conditional && args.length > count + 3) {
+			CFMLEngine e = CFMLEngineFactory.getInstance();
+			if (args.length > count + 5) throw e.getExceptionUtil().createFunctionException(pc, getClass().getSimpleName(), 0, count + 5, args.length);
+			try {
+				conditions = WriteConditions.of(args[count + 3], args.length > count + 4 ? args[count + 4] : null);
+			}
+			catch (S3Exception se) {
+				throw e.getCastUtil().toPageException(se);
+			}
+			args = java.util.Arrays.copyOf(args, count + 3);
+		}
+		WriteConditions prevConditions = WriteConditions.set(conditions);
+		try {
+			return invokeCommon(pc, args, count);
+		}
+		finally {
+			WriteConditions.restore(prevConditions);
+		}
+	}
+
+	private Object invokeCommon(PageContext pc, Object[] args, int count) throws PageException {
 		if (count < 0 || args.length <= count) return doInvoke(pc, args);
 
 		CFMLEngine eng = CFMLEngineFactory.getInstance();
