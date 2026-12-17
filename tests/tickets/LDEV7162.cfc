@@ -83,6 +83,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 	/** sets the chain credentials as system properties for the callback and restores the previous values */
 	private function withChainCredentials( required function callback ) {
+		// earlier tests may have set the custom S3 server (MinIO) in the application settings, clear them so the
+		// calls without keys go to Amazon S3 and use the default credential chain
+		application action="update" s3={};
 		var cred = Util::getAWSCredentials();
 		var oldId = System::getProperty( "aws.accessKeyId" );
 		var oldSecret = System::getProperty( "aws.secretAccessKey" );
