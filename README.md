@@ -465,6 +465,126 @@ LUCEE_S3_SSL=false
 
 ---
 
+## aws-cfml compatible client (S3Client)
+
+The extension ships the component `org.lucee.extension.s3.S3Client`, a drop-in replacement for the S3 service of
+[aws-cfml](https://github.com/jcberquist/aws-cfml) (`services/s3.cfc`, 1.36.1). Lucee deploys it to
+`lucee-server/context/components/` when the extension is installed, so it is found without a mapping.
+
+### Migration from aws-cfml
+
+Only the creation of the object changes:
+
+```
+// before (aws-cfml)
+aws = new path.to.awscfml.aws( awsKey = "...", awsSecretKey = "...", defaultRegion = "us-east-1" );
+s3 = aws.s3;
+
+// after
+s3 = new org.lucee.extension.s3.S3Client( awsKey = "...", awsSecretKey = "...", defaultRegion = "us-east-1" );
+// or with the AWS default credential chain (environment, profile, container task role, EC2 instance role)
+s3 = new org.lucee.extension.s3.S3Client( defaultRegion = "eu-central-1" );
+```
+
+All 27 public methods of the aws-cfml S3 service exist with the same names, argument names and defaults, and return the
+same struct: `statusCode` (string), `rawData`, `responseHeaders`, `responseTime`, `host`, `data` (parsed XML body) and
+`error` on errors. Every method also accepts the per-call arguments `region` and `awsCredentials` (`{ awsKey, awsSecretKey, token }`).
+`aws.s3.settings` is not supported.
+
+```
+r = s3.putObject( Bucket = "my-bucket", ObjectKey = "a.txt", FileContent = "hello", ContentType = "text/plain" );
+if ( r.statusCode != 200 ) writeLog( r.error.Code );
+r = s3.getObject( Bucket = "my-bucket", ObjectKey = "a.txt" );
+link = "https://" & s3.generatePresignedURL( Bucket = "my-bucket", ObjectKey = "a.txt", Expires = 600 );
+```
+
+### Constructor
+
+| Argument | Default | Description |
+|---|---|---|
+| `awsKey` (alias `accessKey`) | "" | access key id |
+| `awsSecretKey` (alias `secretKey`) | "" | secret key; give both keys or none (only one of them throws) |
+| `defaultRegion` (alias `region`) | "" | region; empty: `AWS_DEFAULT_REGION` (environment or system property), then the `region` of the profile (`AWS_PROFILE`) in the AWS config file, then `us-east-1` |
+| `host` | "" | endpoint without scheme for S3 compatible providers (MinIO, ...); empty means AWS (`s3.<region>.amazonaws.com`) |
+| `useSSL` | true | false for a plain HTTP endpoint |
+| `defaultCharset` | "" | charset for string content of `putObject` (default UTF-8) and for `getObject` text |
+| `errorListener` | | closure/UDF or component with `onS3Error( info )`, see below |
+| `presignCredentials` | {} | `{ accessKey, secretKey }` used for presigned URLs and `getFormPostParams` instead of the client's credentials |
+| `httpProxy` | {} | accepted for compatibility, not supported (a warning is logged) |
+
+### Credentials
+
+Without `awsKey`/`awsSecretKey` the component uses the AWS default credential chain of the AWS SDK
+(`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN`, the system properties `aws.accessKeyId`/`aws.secretAccessKey`,
+the shared credentials and config files, container task role, EC2 instance role). Like aws-cfml, it never uses the
+credentials of `this.s3` / `this.vfs.s3` or `LUCEE_S3_ACCESSKEYID` / `LUCEE_S3_SECRETACCESSKEY`. If no credentials are
+found, the call returns `statusCode` "500".
+
+### Errors and the error listener
+
+S3 errors never throw. The response has the HTTP status in `statusCode`, the S3 error code in `error.Code` and
+`data.Code` and the message in `error.Message`. HEAD requests (`getObjectMetadata`, `getBucketAccess`) have no
+body, the code is derived from the status (`NotFound`, `NoSuchBucket`, `AccessDenied`). Errors without an HTTP
+response (connection errors, timeouts, no credentials) return `statusCode` "500" and an empty `error.Code`.
+Programming errors (missing arguments, an invalid `getBucketSetting` setting) still throw.
+
+```
+s3 = new org.lucee.extension.s3.S3Client( defaultRegion = "eu-central-1", errorListener = function( info ) {
+	// info: operation, statusCode, errorCode, message, bucketName, objectName, exception (connection errors)
+	writeLog( type = "error", text = "S3 #info.operation# failed: #info.errorCode# #info.message#" );
+} );
+```
+
+The listener is called for every failed call except status 404 (`NoSuchKey`, `NotFound`, `NoSuchBucket`), which is
+often used on purpose to check whether an object exists. An exception in the listener is logged and does not change the
+response.
+
+### Presigned URLs
+
+`generatePresignedURL` and `generatePresignedURLForPart` return the URL without the scheme (prepend `https://`),
+`Expires` is in seconds (default 300, at most 7 days). `generatePresignedURL` also accepts `params` (alias of
+`queryParams`, e.g. `response-content-disposition`) and `method` (default GET). A URL signed with temporary credentials
+(instance or task role) contains `X-Amz-Security-Token` and stops working when that session expires, independent of
+`Expires`; use `presignCredentials` with long-term keys for longer-lived URLs.
+
+### Notes
+
+* `getObject` returns text for text content types (`text/*`, XML, JSON, ...) and binary otherwise, like cfhttp in
+  aws-cfml; with `Charset` (or `defaultCharset`) the body is always returned as text in that charset.
+* A bucket argument may contain a path (`"my-bucket/reports/2026"`); the path is put in front of the object keys and of
+  the `Prefix` of the listings.
+* With a custom `host` the requests use path style (`host/bucket/key`); for AWS virtual hosted style, or path style
+  for bucket names with a dot (like aws-cfml).
+* `listBucketV2`: `Marker` is sent as `start-after`, page with the returned `NextContinuationToken`.
+
+### IAM permissions
+
+Each method sends exactly one S3 request (`copyObject`: one request that reads the source); the component always
+passes its region, so it never looks up a bucket location on its own.
+
+| Method | IAM action |
+|---|---|
+| `listBuckets` | `s3:ListAllMyBuckets` |
+| `listBucket`, `listBucketV2`, `getBucketAccess` | `s3:ListBucket` |
+| `listBucketObjectVersions` | `s3:ListBucketVersions` |
+| `listMultipartUploads` | `s3:ListBucketMultipartUploads` |
+| `getBucketWebsite` / `putBucketWebsite` | `s3:GetBucketWebsite` / `s3:PutBucketWebsite` |
+| `getBucketSetting` | the matching get action: `s3:GetBucketAcl`, `s3:GetBucketCORS`, `s3:GetLifecycleConfiguration`, `s3:GetBucketLocation`, `s3:GetBucketLogging`, `s3:GetBucketNotification`, `s3:GetBucketPolicy`, `s3:GetBucketTagging`, `s3:GetBucketRequestPayment`, `s3:GetBucketVersioning`, `s3:GetBucketWebsite` |
+| `createBucket` / `deleteBucket` | `s3:CreateBucket` (plus `s3:PutBucketAcl` with `Acl`) / `s3:DeleteBucket` |
+| `getObject`, `getObjectMetadata` | `s3:GetObject` (`s3:GetObjectVersion` with `VersionId`); `getObjectMetadata` needs neither `s3:GetObjectAcl` nor `s3:ListBucket` |
+| `getObjectAcl` | `s3:GetObjectAcl` |
+| `getObjectTagging` / `putObjectTagging` / `deleteObjectTagging` | `s3:GetObjectTagging` / `s3:PutObjectTagging` / `s3:DeleteObjectTagging` (the `...Version...` actions with `VersionId`) |
+| `putObject`, `createMultipartUpload`, `putPart`, `completeMultipartUpload` | `s3:PutObject` (plus `s3:PutObjectAcl` with `Acl`) |
+| `copyObject` | `s3:GetObject` on the source, `s3:PutObject` on the destination |
+| `deleteObject`, `deleteMultipleObjects` | `s3:DeleteObject` (`s3:DeleteObjectVersion` with a version) |
+| `generatePresignedURL`, `generatePresignedURLForPart`, `getFormPostParams` | no request; the signing credentials need the action of the signed request (e.g. `s3:GetObject`, `s3:PutObject`) |
+
+For comparison, the `s3*()` functions of the extension: a bucket location lookup (`s3:GetBucketLocation`) happens
+when no region is passed, the region of the bucket is not cached and no `defaultLocation` is configured; the default
+`s3GetMetaData` also lists the object (`s3:ListBucket`) and reads its ACL (`s3:GetObjectAcl`), with `acl = false` it
+makes a single HEAD request (`s3:GetObject`); `s3Delete` of a folder lists it (`s3:ListBucket`) and falls back to a
+plain DeleteObject when listing is denied.
+
 ## Known Issues
 
 Region support with non-AWS providers has some rough edges. Ongoing work is tracked in:
