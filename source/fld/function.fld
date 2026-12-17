@@ -2117,7 +2117,7 @@
 			<alias>method</alias>
 			<type>string</type>
 			<required>No</required>
-			<description>The desired HTTP method (e.g., GET, PUT). Defaults to GET (PUT with uploadId).</description>
+			<description>The desired HTTP method (e.g., GET, PUT). Defaults to GET (PUT with uploadId). With PUT the URL accepts an upload of the object body, so a browser or another client can upload directly to S3. When type (Content-Type), checksum, acl, sseAlgorithm or headers are passed, they are signed and the client must send exactly the same headers with the PUT, otherwise S3 rejects it. A browser upload from another origin also needs a CORS rule on the bucket that allows PUT from the site's origin and the signed headers.</description>
 	    </argument>
 		<argument>
 			<name>sseAlgorithm</name>
