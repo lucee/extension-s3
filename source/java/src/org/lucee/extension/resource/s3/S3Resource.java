@@ -453,6 +453,12 @@ public class S3Resource extends ResourceSupport {
 
 	public Array getAccessControlList() {
 		try {
+			try {
+				S3.checkDirectoryBucketACL(bucketName, ""); // LDEV-7166
+			}
+			catch (S3Exception e) {
+				throw engine.getCastUtil().toPageRuntimeException(e);
+			}
 			return s3.getAccessControlList(bucketName, getObjectName());
 		}
 		catch (Exception e) {
