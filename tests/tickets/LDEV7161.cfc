@@ -207,9 +207,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 			callback();
 		}
 		finally {
-			for ( var k in old ) {
-				if ( isNull( old[ k ] ) ) System::clearProperty( k );
-				else System::setProperty( k, old[ k ] );
+			for ( var key in old ) {
+				if ( isNull( old[ key ] ) ) System::clearProperty( key );
+				else System::setProperty( key, old[ key ] );
 			}
 		}
 	}
