@@ -3240,11 +3240,11 @@ public class S3 {
 						writeRaw(bucketName, objectName, data, mimeType, charset, acl, region, opts);
 						return;
 					}
-					else throw toS3Exception(ase);
+					else throw toS3Exception(ase, bucketName, objectName);
 				}
 			}
 			catch (AwsServiceException se) {
-				throw toS3Exception(se);
+				throw toS3Exception(se, bucketName, objectName);
 			}
 			finally {
 				client.release();
@@ -3296,12 +3296,12 @@ public class S3 {
 						client.call(c -> c.putObject(por, body));
 						flushExists(bucketName, objectName);
 					}
-					else throw toS3Exception(ase);
+					else throw toS3Exception(ase, bucketName, objectName);
 				}
 
 			}
 			catch (AwsServiceException se) {
-				throw toS3Exception(se);
+				throw toS3Exception(se, bucketName, objectName);
 			}
 			finally {
 				client.release();
@@ -3380,7 +3380,7 @@ public class S3 {
 					writeRaw(bucketName, objectName, file, acl, region, opts);
 					return;
 				}
-				else throw toS3Exception(ase);
+				else throw toS3Exception(ase, bucketName, objectName);
 			}
 			finally {
 				// a failed upload is aborted, so its parts are not kept (and billed)
@@ -3425,7 +3425,7 @@ public class S3 {
 					writeRaw(bucketName, objectName, file, acl, region, opts);
 					return;
 				}
-				else throw toS3Exception(ase);
+				else throw toS3Exception(ase, bucketName, objectName);
 			}
 			finally {
 				client.release();
@@ -3498,7 +3498,7 @@ public class S3 {
 						writeRaw(bucketName, objectName, res, acl, region, opts);
 						return;
 					}
-					else throw toS3Exception(ase);
+					else throw toS3Exception(ase, bucketName, objectName);
 				}
 				finally {
 					Util.closeEL(is);
@@ -3508,7 +3508,7 @@ public class S3 {
 
 		}
 		catch (AwsServiceException se) {
-			throw toS3Exception(se);
+			throw toS3Exception(se, bucketName, objectName);
 		}
 	}
 
@@ -4243,6 +4243,15 @@ public class S3 {
 	}
 
 	private S3Exception toS3Exception(AwsServiceException se) {
+		return toS3Exception(se, null, null);
+	}
+
+	/** LDEV-7163: a failed condition of a write (412, 409) gets a clear message */
+	private S3Exception toS3Exception(AwsServiceException se, String bucketName, String objectName) {
+		if (se instanceof software.amazon.awssdk.services.s3.model.S3Exception && bucketName != null) {
+			S3Exception ce = WriteConditions.toConditionError((software.amazon.awssdk.services.s3.model.S3Exception) se, bucketName, objectName);
+			if (ce != null) return ce;
+		}
 		return toS3Exception(se, null);
 	}
 
@@ -4453,8 +4462,10 @@ public class S3 {
 	static CompleteMultipartUploadResponse completeMultipartUpload(AmazonS3Client client, String bucketName, String objectName, String uploadId, List<CompletedPart> parts) {
 		List<CompletedPart> sorted = new ArrayList<CompletedPart>(parts);
 		sorted.sort((a, b) -> Integer.compare(a.partNumber(), b.partNumber()));
-		return client.call(c -> c.completeMultipartUpload(
-				b -> b.bucket(bucketName).key(objectName).uploadId(uploadId).multipartUpload(m -> m.parts(sorted)).overrideConfiguration(ovr())));
+		return client.call(c -> c.completeMultipartUpload(b -> {
+			b.bucket(bucketName).key(objectName).uploadId(uploadId).multipartUpload(m -> m.parts(sorted)).overrideConfiguration(ovr());
+			WriteConditions.apply(b); // LDEV-7163: the condition of a write is checked when the upload is completed
+		}));
 	}
 
 	static void abortMultipartUpload(AmazonS3Client client, String bucketName, String objectName, String uploadId) {
@@ -4626,6 +4637,7 @@ public class S3 {
 		if (contentType != null) b.contentType(contentType);
 		if (opts != null) opts.applyTo(b);
 		if (acl != null) setACL(b, acl);
+		WriteConditions.apply(b); // LDEV-7163
 		return b.build();
 	}
 
