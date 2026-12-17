@@ -172,18 +172,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 	private string function bigFile( required numeric size ) {
 		var f = expandPath( "{temp-directory}/ldev7161-" & arguments.size & ".bin" );
 		if ( !fileExists( f ) || getFileInfo( f ).size != arguments.size ) {
-			var rnd = new java:java.util.Random( 7161 );
 			var out = new java:java.io.FileOutputStream( f );
 			try {
-				var left = arguments.size;
-				var chunk = 1 * variables.MIB;
-				while ( left > 0 ) {
-					var n = min( chunk, left );
-					var bytes = charsetDecode( repeatString( "x", n ), "utf-8" );
-					rnd.nextBytes( bytes );
-					out.write( bytes );
-					left -= n;
-				}
+				fillRandom( out, arguments.size );
 			}
 			finally {
 				out.close();
@@ -192,25 +183,52 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		return f;
 	}
 
+	private void function fillRandom( required any out, required numeric size ) {
+		var rnd = new java:java.util.Random( 7161 );
+		var remaining = arguments.size;
+		var chunk = 1 * variables.MIB;
+		while ( remaining > 0 ) {
+			var n = min( chunk, remaining );
+			var bytes = charsetDecode( repeatString( "x", n ), "utf-8" );
+			rnd.nextBytes( bytes );
+			arguments.out.write( bytes );
+			remaining -= n;
+		}
+	}
+
 	private string function hashFile( required string f ) {
 		return lcase( hash( fileReadBinary( f ), "md5" ) );
 	}
 
 	/** runs the callback with the given system properties and restores the previous values */
 	private function withSettings( required struct settings, required function callback ) {
-		var old = {};
-		for ( var k in settings ) {
-			old[ k ] = System::getProperty( k );
-			System::setProperty( k, settings[ k ] );
-		}
+		var old = applySettings( arguments.settings );
 		try {
-			callback();
+			arguments.callback();
 		}
 		finally {
-			for ( var key in old ) {
-				if ( isNull( old[ key ] ) ) System::clearProperty( key );
-				else System::setProperty( key, old[ key ] );
-			}
+			restoreSettings( old );
+		}
+	}
+
+	/** sets the system properties, returns the previous values ("" for a property that was not set) */
+	private struct function applySettings( required struct settings ) {
+		var old = {};
+		var names = structKeyArray( arguments.settings );
+		for ( var i = 1; i <= arrayLen( names ); i++ ) {
+			var name = names[ i ];
+			old[ name ] = System::getProperty( name ) ?: "";
+			System::setProperty( name, arguments.settings[ name ] );
+		}
+		return old;
+	}
+
+	private void function restoreSettings( required struct old ) {
+		var names = structKeyArray( arguments.old );
+		for ( var i = 1; i <= arrayLen( names ); i++ ) {
+			var name = names[ i ];
+			if ( len( arguments.old[ name ] ) ) System::setProperty( name, arguments.old[ name ] );
+			else System::clearProperty( name );
 		}
 	}
 }
