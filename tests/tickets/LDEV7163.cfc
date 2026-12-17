@@ -47,8 +47,10 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Write( bucketName=ctx.bucket, objectName=obj, value="second", ifNoneMatch="*" );
 				} );
-				expect( msg ).toInclude( "already exists (ifNoneMatch)" );
-				expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "first" );
+				if ( !me.ignored( kind, msg ) ) {
+					expect( msg ).toInclude( "already exists (ifNoneMatch)" );
+					expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "first" );
+				}
 			}
 			finally { me.teardown( ctx ); }
 		} );
@@ -75,8 +77,10 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Write( bucketName=ctx.bucket, objectName=obj, value="v3", ifMatch='"' & etag1 & '"' );
 				} );
-				expect( msg ).toInclude( "(ifMatch)" );
-				expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "v2" );
+				if ( !me.ignored( kind, msg ) ) {
+					expect( msg ).toInclude( "(ifMatch)" );
+					expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "v2" );
+				}
 			}
 			finally { me.teardown( ctx ); }
 		} );
@@ -136,8 +140,10 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Upload( bucketName=ctx.bucket, objectName=obj, source=f, ifNoneMatch=true );
 				} );
-				expect( msg ).toInclude( "already exists (ifNoneMatch)" );
-				expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "upload one" );
+				if ( !me.ignored( kind, msg ) ) {
+					expect( msg ).toInclude( "already exists (ifNoneMatch)" );
+					expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "upload one" );
+				}
 
 				var etag = me.etagOf( ctx, obj );
 				s3Upload( bucketName=ctx.bucket, objectName=obj, source=f, ifMatch=etag );
@@ -158,10 +164,22 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Upload( bucketName=ctx.bucket, objectName=obj, source=f, ifNoneMatch=true );
 				} );
-				expect( msg ).toInclude( "already exists (ifNoneMatch)" );
+				if ( !me.ignored( kind, msg ) ) expect( msg ).toInclude( "already exists (ifNoneMatch)" );
 			}
 			finally { me.teardown( ctx ); }
 		} );
+	}
+
+	/**
+	 * Older S3 compatible servers (like the MinIO image of the CI) ignore If-None-Match / If-Match on writes, the write
+	 * then succeeds. Amazon S3 must always reject it.
+	 */
+	private boolean function ignored( required string kind, required string msg ) {
+		if ( arguments.kind == "custom" && !len( arguments.msg ) ) {
+			systemOutput( "LDEV-7163: the custom S3 server ignores conditional writes, the failure assertion is skipped", true );
+			return true;
+		}
+		return false;
 	}
 
 	private string function etagOf( required struct ctx, required string obj ) {
