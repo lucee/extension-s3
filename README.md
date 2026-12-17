@@ -469,3 +469,15 @@ LUCEE_S3_SSL=false
 
 Region support with non-AWS providers has some rough edges. Ongoing work is tracked in:
 https://luceeserver.atlassian.net/browse/LDEV-4636
+
+
+### Directory Buckets (S3 Express One Zone)
+
+S3 Express One Zone directory buckets (names ending in `--x-s3`, for example `my-bucket--eun1-az1--x-s3`) can be used with the functions and with `s3://` paths like general purpose buckets. The SDK uses the zonal endpoint and creates and refreshes the session credentials of the directory bucket itself. Limitations:
+
+* ACLs are not supported. `S3GetACL()`, `S3SetACL()`, `S3AddACL()` and the `acl` argument of writes, copies and `S3CreateBucket()` throw `ACLs are not supported on the directory bucket [...] (S3 Express One Zone)`. `S3GetMetaData()` with the default `acl=true` returns the metadata without an `acl` key.
+* Directory buckets do not support versioning.
+* The storage class of directory buckets is `EXPRESS_ONEZONE`.
+* The bucket name must include the availability zone and the suffix `--x-s3`.
+* A custom endpoint (`host`) replaces the zonal endpoint, so directory buckets need the default AWS endpoint.
+* `S3CreateBucket()` does not create directory buckets, they need a bucket configuration with the zone.

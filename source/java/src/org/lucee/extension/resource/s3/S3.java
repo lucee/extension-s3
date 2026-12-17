@@ -724,7 +724,7 @@ public class S3 {
 	/**
 	 * creates the bucket in the region of the client (no location constraint for us-east-1)
 	 */
-	private static Bucket createBucket(AmazonS3Client client, String bucketName, Object acl) {
+	private static Bucket createBucket(AmazonS3Client client, String bucketName, Object acl) throws S3Exception {
 		String location = client.getRegionName();
 		CreateBucketRequest.Builder b = CreateBucketRequest.builder().bucket(bucketName).overrideConfiguration(ovr());
 		if (location != null && !location.isEmpty() && !"us-east-1".equalsIgnoreCase(location) && !"US".equals(location)) {
@@ -3919,6 +3919,7 @@ public class S3 {
 	}
 
 	public void addAccessControlListRaw(String bucketName, String objectName, Object objACL) throws S3Exception, PageException {
+		checkDirectoryBucketACL(rb(bucketName), objACL == null ? "" : objACL);
 		AmazonS3Client client = getAmazonS3(bucketName, null);
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
@@ -3962,6 +3963,7 @@ public class S3 {
 	}
 
 	public void setAccessControlListRaw(AmazonS3Client client, String bucketName, String objectName, Object objACL) throws S3Exception {
+		checkDirectoryBucketACL(bucketName, objACL == null ? "" : objACL);
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
 
@@ -4621,7 +4623,7 @@ public class S3 {
 	/**
 	 * the request timeout and, for an access control list (not a canned ACL), its x-amz-grant-* headers
 	 */
-	private static PutObjectRequest putRequest(String bucketName, String objectName, String contentType, ObjectOptions opts, Object acl) {
+	private static PutObjectRequest putRequest(String bucketName, String objectName, String contentType, ObjectOptions opts, Object acl) throws S3Exception {
 		PutObjectRequest.Builder b = PutObjectRequest.builder().bucket(bucketName).key(objectName).overrideConfiguration(ovr());
 		if (contentType != null) b.contentType(contentType);
 		if (opts != null) opts.applyTo(b);
@@ -4641,22 +4643,42 @@ public class S3 {
 		return ovr();
 	}
 
-	private static void setACL(PutObjectRequest.Builder b, Object acl) {
+	/**
+	 * LDEV-7166: S3 Express One Zone directory buckets (names ending in "--x-s3") do not support ACLs
+	 */
+	static boolean isDirectoryBucket(String bucketName) {
+		if (bucketName == null) return false;
+		String b = bucketName.trim();
+		while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
+		return b.toLowerCase().endsWith("--x-s3");
+	}
+
+	public static void checkDirectoryBucketACL(String bucketName, Object acl) throws S3Exception {
+		if (acl != null && isDirectoryBucket(bucketName)) {
+			throw new S3Exception("ACLs are not supported on the directory bucket [" + bucketName + "] (S3 Express One Zone)");
+		}
+	}
+
+	private static void setACL(PutObjectRequest.Builder b, Object acl) throws S3Exception {
+		checkDirectoryBucketACL(b.build().bucket(), acl);
 		if (acl instanceof String) b.acl((String) acl);
 		b.overrideConfiguration(ovrACL(acl));
 	}
 
-	private static void setACL(CreateBucketRequest.Builder b, Object acl) {
+	private static void setACL(CreateBucketRequest.Builder b, Object acl) throws S3Exception {
+		checkDirectoryBucketACL(b.build().bucket(), acl);
 		if (acl instanceof String) b.acl((String) acl);
 		b.overrideConfiguration(ovrACL(acl));
 	}
 
-	private static void setACL(CopyObjectRequest.Builder b, Object acl) {
+	private static void setACL(CopyObjectRequest.Builder b, Object acl) throws S3Exception {
+		checkDirectoryBucketACL(b.build().bucket(), acl);
 		if (acl instanceof String) b.acl((String) acl);
 		b.overrideConfiguration(ovrACL(acl));
 	}
 
-	private static void setACL(CreateMultipartUploadRequest.Builder b, Object acl) {
+	private static void setACL(CreateMultipartUploadRequest.Builder b, Object acl) throws S3Exception {
+		checkDirectoryBucketACL(b.build().bucket(), acl);
 		if (acl instanceof String) b.acl((String) acl);
 		b.overrideConfiguration(ovrACL(acl));
 	}

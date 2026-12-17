@@ -57,6 +57,7 @@ public class S3GetACL extends S3Function {
 		try {
 			// create S3 Instance
 			S3 s3 = getS3(pae.props != null ? pae.props : toS3Properties(pc, accessKeyId, secretAccessKey, host), timeout, pc.getConfig());
+			S3.checkDirectoryBucketACL(pae.bucketName, ""); // LDEV-7166
 			return s3.getAccessControlList(pae.bucketName, pae.objectName);
 		}
 		catch (Exception e) {
