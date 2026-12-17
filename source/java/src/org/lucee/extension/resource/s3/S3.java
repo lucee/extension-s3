@@ -3205,6 +3205,20 @@ public class S3 {
 		byte[] bytes = charset == null ? data.getBytes() : data.getBytes(charset);
 
 		// unlikely this ever happen, so we do not write extra code for this
+		// LDEV-7161: large strings are uploaded in parallel parts with the S3 Transfer Manager
+		if (bytes.length > S3Transfers.threshold() && S3Transfers.enabled()) {
+			try {
+				S3Transfers.Holder h = client.transfers();
+				if (h != null) {
+					transferUploadBytes(client, h, bucketName, objectName, bytes, ct, opts, acl, region, ct);
+					return;
+				}
+			}
+			finally {
+				client.release();
+			}
+		}
+
 		if (data.length() > maxSize) {
 
 			File tmp = File.createTempFile("writeString-", ".txt");
@@ -3269,6 +3283,21 @@ public class S3 {
 		flushExists(bucketName, objectName);
 		AmazonS3Client client = getAmazonS3(bucketName, region);
 
+		// LDEV-7161: large byte arrays are uploaded in parallel parts with the S3 Transfer Manager
+		if (data != null && S3Transfers.useFor(data.length)) {
+			try {
+				S3Transfers.Holder h = client.transfers();
+				if (h != null) {
+					String ct = CFMLEngineFactory.getInstance().getResourceUtil().getMimeType(data, null);
+					transferUploadBytes(client, h, bucketName, objectName, data, ct, opts, acl, region, mimeType);
+					return;
+				}
+			}
+			finally {
+				client.release();
+			}
+		}
+
 		// create a PutObjectRequest passing the folder name suffixed by /
 		if (data.length > maxSize) {
 			File tmp = File.createTempFile("writeBytes-", ".txt");
@@ -3327,6 +3356,20 @@ public class S3 {
 
 		AmazonS3Client client = getAmazonS3(bucketName, region);
 		// send request to S3 to create folder
+
+		// LDEV-7161: large files are uploaded in parallel parts with the S3 Transfer Manager
+		if (S3Transfers.useFor(file.length())) {
+			try {
+				S3Transfers.Holder h = client.transfers();
+				if (h != null) {
+					transferUploadFile(client, h, bucketName, objectName, file, ct, opts, acl, region);
+					return;
+				}
+			}
+			finally {
+				client.release();
+			}
+		}
 
 		if (file.length() >= maxSize) {
 			String uploadId = null;
@@ -3460,6 +3503,23 @@ public class S3 {
 			// send request to S3 to create folder
 			AmazonS3Client client = getAmazonS3(bucketName, region);
 
+			// LDEV-7161: large resources are uploaded in parallel parts with the S3 Transfer Manager
+			if (S3Transfers.useFor(res.length())) {
+				S3Transfers.Holder h = client.transfers();
+				if (h != null) {
+					File tmp = File.createTempFile("writeResource-", ".tmp");
+					try {
+						Util.copy(res.getInputStream(), new FileOutputStream(tmp), true, true);
+						transferUploadFile(client, h, bucketName, objectName, tmp, ct, ObjectOptions.withDefaultContentType(opts, ct), acl, region);
+						return;
+					}
+					finally {
+						tmp.delete();
+						client.release();
+					}
+				}
+			}
+
 			if (res.length() > maxSize) {
 				File tmp = File.createTempFile("writeResource-", ".txt");
 				try {
@@ -3509,6 +3569,107 @@ public class S3 {
 		}
 		catch (AwsServiceException se) {
 			throw toS3Exception(se);
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------
+	// LDEV-7161: uploads with the SDK v2 S3 Transfer Manager
+	// ------------------------------------------------------------------------------------------------
+
+	/**
+	 * uploads a file with the transfer manager. A missing bucket is created and the upload repeated, like the
+	 * synchronous path. The client is released by the caller.
+	 */
+	private void transferUploadFile(AmazonS3Client client, S3Transfers.Holder h, String bucketName, String objectName, File file, String ct, ObjectOptions opts,
+			Object acl, String region) throws IOException {
+		PutObjectRequest por = putRequest(bucketName, objectName, ct, opts, acl);
+		try {
+			try {
+				S3Transfers.uploadFile(h, por, file);
+			}
+			catch (AwsServiceException ase) {
+				if (!"NoSuchBucket".equals(errorCode(ase))) throw ase;
+				createDirectoryRaw(bucketName, acl, region);
+				S3Transfers.uploadFile(h, por, file);
+			}
+			flushExists(bucketName, objectName);
+			if (log != null) log.debug("S3", "uploaded [" + file + "] to [" + bucketName + "/" + objectName + "] with the transfer manager"
+					+ (h.crt ? " (CRT)" : ""));
+		}
+		catch (AwsServiceException ase) {
+			throw toS3Exception(ase);
+		}
+		catch (SdkException e) {
+			throw toS3Exception(e);
+		}
+	}
+
+	private void transferUploadBytes(AmazonS3Client client, S3Transfers.Holder h, String bucketName, String objectName, byte[] data, String ct, ObjectOptions opts,
+			Object acl, String region, String mimeType) throws IOException {
+		PutObjectRequest por = putRequest(bucketName, objectName, ct, ObjectOptions.withDefaultContentType(opts, mimeType), acl);
+		try {
+			try {
+				S3Transfers.uploadBytes(h, por, data);
+			}
+			catch (AwsServiceException ase) {
+				if (!"NoSuchBucket".equals(errorCode(ase))) throw ase;
+				createDirectoryRaw(bucketName, acl, region);
+				S3Transfers.uploadBytes(h, por, data);
+			}
+			flushExists(bucketName, objectName);
+		}
+		catch (AwsServiceException ase) {
+			throw toS3Exception(ase);
+		}
+		catch (SdkException e) {
+			throw toS3Exception(e);
+		}
+	}
+
+	/**
+	 * LDEV-7161: downloads the object into a local file with the transfer manager (parallel ranged requests) when the
+	 * transfer manager is enabled and the object is larger than the threshold. Returns false when the caller should use
+	 * the normal streaming copy.
+	 */
+	public boolean downloadToFile(String bucketName, String objectName, File target) throws IOException {
+		if (!S3Transfers.enabled() || target == null) return false;
+		bucketName = improveBucketName(bucketName);
+		objectName = improveObjectName(objectName, false);
+		AmazonS3Client client = getAmazonS3(bucketName, null);
+		try {
+			S3Transfers.Holder h = client.transfers();
+			if (h == null) return false;
+			HeadObjectResponse md;
+			try {
+				md = headObject(client, bucketName, objectName, null);
+			}
+			catch (AwsServiceException ase) {
+				return false;
+			}
+			if (md.contentLength() == null || !S3Transfers.useFor(md.contentLength().longValue())) return false;
+			File parent = target.getAbsoluteFile().getParentFile();
+			if (parent != null && !parent.exists()) parent.mkdirs();
+			GetObjectRequest gor = GetObjectRequest.builder().bucket(bucketName).key(objectName).overrideConfiguration(ovr()).build();
+			try {
+				S3Transfers.downloadFile(h, gor, target);
+			}
+			catch (AwsServiceException ase) {
+				throw toS3Exception(ase);
+			}
+			catch (SdkException e) {
+				// some S3 compatible servers (older MinIO versions) ignore the partNumber of a GetObject request and send
+				// the whole object, the multipart download then fails; fall back to the normal streaming download
+				if (Thread.currentThread().isInterrupted()) throw toS3Exception(e);
+				if (target.exists()) target.delete();
+				if (log != null) log.warn("S3", "download of [" + bucketName + "/" + objectName + "] with the transfer manager failed (" + e.getMessage()
+						+ "), falling back to a single request download");
+				return false;
+			}
+			if (log != null) log.debug("S3", "downloaded [" + bucketName + "/" + objectName + "] to [" + target + "] with the transfer manager");
+			return true;
+		}
+		finally {
+			client.release();
 		}
 	}
 

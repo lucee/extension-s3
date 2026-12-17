@@ -187,7 +187,16 @@ public class AmazonS3Client {
 			return s3.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucketName).key(key).build());
 		}
 
+		// LDEV-7161: the transfer manager of this inner client, created on first use and closed with it
+		volatile S3Transfers.Holder transfers;
+		volatile boolean transferUnavailable;
+
 		void close() {
+			S3Transfers.Holder h = transfers;
+			if (h != null) {
+				transfers = null;
+				h.close();
+			}
 			try {
 				s3.close();
 			}
@@ -196,6 +205,48 @@ public class AmazonS3Client {
 				http.close();
 			}
 		}
+	}
+
+	/**
+	 * LDEV-7161: the transfer manager of the current inner client, null when no async client can be created. It is
+	 * created once per inner client and closed when that client is shut down.
+	 */
+	S3Transfers.Holder transfers() {
+		Inner c = client;
+		if (c == null || c.transferUnavailable) return null;
+		S3Transfers.Holder h = c.transfers;
+		long partSize = S3Transfers.partSize(), threshold = S3Transfers.threshold();
+		String suffix = "|" + partSize + "|" + threshold;
+		if (h != null && h.key.endsWith(suffix)) return h;
+		synchronized (this) {
+			h = c.transfers;
+			if (h != null && h.key.endsWith(suffix)) return h;
+			S3Transfers.Holder fresh = S3Transfers.create(transferConfig(partSize, threshold));
+			if (fresh == null) {
+				c.transferUnavailable = true;
+				return null;
+			}
+			c.transfers = fresh;
+			if (h != null) h.close();
+			return fresh;
+		}
+	}
+
+	private S3Transfers.Config transferConfig(long partSize, long threshold) {
+		URI endpoint = null;
+		String regionName;
+		boolean explicit;
+		if (isCustomHost()) {
+			endpoint = customEndpoint();
+			regionName = region == null ? US_EAST_1 : S3.toString(region);
+			explicit = true;
+		}
+		else {
+			if (Boolean.FALSE.equals(ssl)) endpoint = URI.create("http://" + awsEndpointHost());
+			regionName = region == null ? US_EAST_1 : region.getName();
+			explicit = region != null;
+		}
+		return new S3Transfers.Config(credentialsProvider(), regionName, explicit, endpoint, isPathStyle(), log, partSize, threshold);
 	}
 
 	Inner create() throws S3Exception {

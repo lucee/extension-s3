@@ -138,6 +138,15 @@
             <include name="**/*.pom"/>
         </fileset>
     </copy>
+
+    <!-- LDEV-7161: optional dependencies are not needed at runtime, and some of them use POM properties in the
+         artifactId (netty-handler: the tcnative artifact). Lucee 8.0 fails to load the extension because of that
+         ("No version defined for dependency [io.netty:netty-tcnative]"), so the optional dependencies are removed
+         from the bundled POMs. -->
+    <exec executable="python3" failonerror="true">
+        <arg value="strip-optional-deps.py"/>
+        <arg value="${dist}/extension/maven"/>
+    </exec>
 </target>
 
 

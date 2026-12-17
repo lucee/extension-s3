@@ -549,6 +549,11 @@ public class S3Resource extends ResourceSupport {
 			}
 
 		}
+		// LDEV-7161: a large object copied to a local file is downloaded in parallel parts with the transfer manager
+		if (!append && from instanceof S3Resource && !(to instanceof S3Resource) && isLocalFile(to) && !to.isDirectory()) {
+			S3Resource f = (S3Resource) from;
+			if (f.isFile() && f.s3.downloadToFile(f.bucketName, f.objectName, new java.io.File(to.getAbsolutePath()))) return;
+		}
 		super.copyTo(to, append);
 	}
 
@@ -618,5 +623,15 @@ public class S3Resource extends ResourceSupport {
 		if (Util.isEmpty(sACL, true)) return null;
 
 		return S3.toACL(sACL.trim());
+	}
+
+	/** true for a resource of the local file system */
+	private static boolean isLocalFile(Resource res) {
+		try {
+			return "file".equalsIgnoreCase(res.getResourceProvider().getScheme());
+		}
+		catch (RuntimeException e) {
+			return false;
+		}
 	}
 }

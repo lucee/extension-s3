@@ -208,7 +208,18 @@ public class S3Download extends S3Function {
 			}
 			// store to file
 			else if (targetRes != null) {
-				eng.getIOUtil().copy(obj, targetRes, true);
+				// LDEV-7161: a large object downloaded to a local file uses the transfer manager
+				boolean done = false;
+				if (range == null && (versionId == null || versionId.trim().isEmpty()) && !targetRes.isDirectory()) {
+					try {
+						if ("file".equalsIgnoreCase(targetRes.getResourceProvider().getScheme()))
+							done = s3.downloadToFile(bucketName, objectName, new java.io.File(targetRes.getAbsolutePath()));
+					}
+					catch (RuntimeException e) {
+						done = false;
+					}
+				}
+				if (!done) eng.getIOUtil().copy(obj, targetRes, true);
 				return null;
 			}
 			// return the value
