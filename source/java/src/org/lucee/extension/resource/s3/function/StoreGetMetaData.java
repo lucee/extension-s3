@@ -34,8 +34,17 @@ public class StoreGetMetaData extends S3Function {
 	@Override
 	public Object invoke(PageContext pc, Object[] args) throws PageException {
 		CFMLEngine engine = CFMLEngineFactory.getInstance();
-		if (args.length != 1) throw engine.getExceptionUtil().createFunctionException(pc, "StoreGetMetaData", 1, 1, args.length);
-		return call(pc, engine.getCastUtil().toString(args[0]));
+		if (args.length < 1 || args.length > 2) throw engine.getExceptionUtil().createFunctionException(pc, "StoreGetMetaData", 1, 2, args.length);
+		// LDEV-7165: optional argument checksum
+		boolean checksum = args.length > 1 && !isEmpty(args[1]) && engine.getCastUtil().toBooleanValue(args[1]);
+		Boolean prev = org.lucee.extension.resource.s3.Checksums.setRead(checksum);
+		try {
+			return call(pc, engine.getCastUtil().toString(args[0]));
+		}
+		finally {
+			org.lucee.extension.resource.s3.Checksums.restoreRead(prev);
+		}
+
 	}
 
 	public static Struct call(PageContext pc, String url) throws PageException {
