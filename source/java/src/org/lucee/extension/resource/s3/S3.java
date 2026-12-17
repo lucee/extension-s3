@@ -3657,7 +3657,13 @@ public class S3 {
 				throw toS3Exception(ase);
 			}
 			catch (SdkException e) {
-				throw toS3Exception(e);
+				// some S3 compatible servers (older MinIO versions) ignore the partNumber of a GetObject request and send
+				// the whole object, the multipart download then fails; fall back to the normal streaming download
+				if (Thread.currentThread().isInterrupted()) throw toS3Exception(e);
+				if (target.exists()) target.delete();
+				if (log != null) log.warn("S3", "download of [" + bucketName + "/" + objectName + "] with the transfer manager failed (" + e.getMessage()
+						+ "), falling back to a single request download");
+				return false;
 			}
 			if (log != null) log.debug("S3", "downloaded [" + bucketName + "/" + objectName + "] to [" + target + "] with the transfer manager");
 			return true;
