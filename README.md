@@ -208,6 +208,10 @@ url = s3generatePresignedUrl("my-bucket", "hello.txt", 3600);
 url = s3generatePresignedUrl(bucket="my-bucket", object="hello.txt", expire=dateAdd("n", 5, now()), cacheControl="public, max-age=86400"); // also expires, contentLanguage, or responseHeaders={ "response-cache-control": "no-cache" } (other keys are sent as x-amz-meta- metadata)
 // signed request headers: the client must send exactly these headers with the PUT
 url = s3generatePresignedUrl(bucket="my-bucket", object="upload.png", httpMethod="PUT", expire=dateAdd("n", 15, now()), headers={ "Content-Type": "image/png", "x-amz-meta-owner": "42" }, acl="bucket-owner-full-control");
+// browser upload with a presigned PUT: the page asks the server for the URL and PUTs the file to it
+// the PUT must send exactly the signed headers (here Content-Type), and the bucket needs a CORS rule that allows
+// PUT from the page's origin, for example AllowedOrigins ["https://www.example.com"], AllowedMethods ["PUT"], AllowedHeaders ["Content-Type"]
+// fetch(url, { method: "PUT", body: file, headers: { "Content-Type": "image/png" } })
 uri = s3generateUri("my-bucket", "hello.txt");
 uri = s3generateUri(bucket="my-bucket", object="reports/2026 Q1.pdf", location="eu-west-1", encode=true); // no request: https://my-bucket.s3.eu-west-1.amazonaws.com/reports/2026%20Q1.pdf
 info = s3ResolveBucket("my-bucket"); // bucket name and region the extension uses, no request (see Bucket Mapping without a Region)
