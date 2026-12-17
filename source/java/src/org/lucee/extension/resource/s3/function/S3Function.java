@@ -19,6 +19,7 @@
 package org.lucee.extension.resource.s3.function;
 
 import org.lucee.extension.resource.s3.WriteConditions;
+import org.lucee.extension.resource.s3.Checksums;
 
 import java.nio.charset.Charset;
 import java.util.Date;
@@ -411,21 +412,65 @@ public abstract class S3Function extends BIF {
 	public Object invoke(PageContext pc, Object[] args) throws PageException {
 		int count = argumentCount();
 		// LDEV-7163: s3Write and s3Upload accept ifNoneMatch and ifMatch after requestTimeout
+		// LDEV-7165: s3Write and s3Upload accept checksumAlgorithm after ifMatch, s3GetMetaData accepts checksum after requestTimeout
+		int count3 = count + 3;
+		boolean writes = this instanceof S3Write || this instanceof S3Upload;
+		boolean meta = this instanceof S3GetMetaData;
 		WriteConditions conditions = null;
-		boolean conditional = this instanceof S3Write || this instanceof S3Upload;
-		if (conditional && args.length > count + 3) {
+		boolean hasChecksumArg = false;
+		Object checksumArg = null;
+		if (writes && args.length > count3) {
 			CFMLEngine e = CFMLEngineFactory.getInstance();
-			if (args.length > count + 5) throw e.getExceptionUtil().createFunctionException(pc, getClass().getSimpleName(), 0, count + 5, args.length);
+			if (args.length > count + 6) throw e.getExceptionUtil().createFunctionException(pc, getClass().getSimpleName(), 0, count + 6, args.length);
 			try {
-				conditions = WriteConditions.of(args[count + 3], args.length > count + 4 ? args[count + 4] : null);
+				conditions = WriteConditions.of(args[count3], args.length > count3 + 1 ? args[count3 + 1] : null);
 			}
 			catch (S3Exception se) {
 				throw e.getCastUtil().toPageException(se);
 			}
-			args = java.util.Arrays.copyOf(args, count + 3);
+			if (args.length > count3 + 2) {
+				hasChecksumArg = true;
+				checksumArg = args[count3 + 2];
+			}
+			args = java.util.Arrays.copyOf(args, count3);
 		}
-		WriteConditions prevConditions = WriteConditions.set(conditions);
+		else if (meta && args.length > count3) {
+			CFMLEngine e = CFMLEngineFactory.getInstance();
+			if (args.length > count3 + 1) throw e.getExceptionUtil().createFunctionException(pc, getClass().getSimpleName(), 0, count3 + 1, args.length);
+			hasChecksumArg = true;
+			checksumArg = args[count3];
+			args = java.util.Arrays.copyOf(args, count3);
+		}
+		WriteConditions prevConditions = WriteConditions.set(writes ? conditions : null);
 		try {
+			if (hasChecksumArg && writes) {
+				CFMLEngine e = CFMLEngineFactory.getInstance();
+				software.amazon.awssdk.services.s3.model.ChecksumAlgorithm alg;
+				try {
+					alg = Checksums.parseAlgorithm(checksumArg);
+				}
+				catch (S3Exception se) {
+					throw e.getCastUtil().toPageException(se);
+				}
+				software.amazon.awssdk.services.s3.model.ChecksumAlgorithm prevAlg = Checksums.setWrite(alg);
+				try {
+					return invokeCommon(pc, args, count);
+				}
+				finally {
+					Checksums.restoreWrite(prevAlg);
+				}
+			}
+			if (hasChecksumArg && meta) {
+				CFMLEngine e = CFMLEngineFactory.getInstance();
+				boolean want = !isEmpty(checksumArg) && e.getCastUtil().toBooleanValue(checksumArg);
+				Boolean prevRead = Checksums.setRead(want);
+				try {
+					return invokeCommon(pc, args, count);
+				}
+				finally {
+					Checksums.restoreRead(prevRead);
+				}
+			}
 			return invokeCommon(pc, args, count);
 		}
 		finally {

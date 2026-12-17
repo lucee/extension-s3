@@ -351,6 +351,13 @@
 				<required>Yes</required>
 			<description>Amazon S3 URL</description>
 	    </argument>
+		<argument>
+			<name>checksum</name>
+			<type>boolean</type>
+			<required>No</required>
+			<default>false</default>
+			<description>When true, the request asks S3 for the stored checksum of the object (x-amz-checksum-mode). If S3 returns a checksum, the result gets the keys checksumAlgorithm (CRC32, CRC32C, CRC64NVME, SHA1 or SHA256), checksum (the base64 value) and checksumType (FULL_OBJECT, or COMPOSITE for a multipart upload without a full object checksum). The keys are not added when no checksum is stored or the provider does not support checksums. With the default false the result is unchanged.</description>
+	    </argument>
 		<return>
 			<type>struct</type>
 		</return>
@@ -440,6 +447,13 @@
 			<required>No</required>
 			<default>0</default>
 			<description>Maximum time in milliseconds of one request to S3, including the retries of the AWS SDK. A function that sends several requests (listing pages, batch deletes, ...) applies it to each request. On timeout an exception "S3 request timed out after [N] ms" is thrown. Independent of the pool settings connectionTimeout and socketTimeout (they apply to every call of the configuration); reading the body of a response that already started (s3Read, s3Download) is only limited by socketTimeout. 0 (default) means no limit per call.</description>
+	    </argument>
+		<argument>
+			<name>checksum</name>
+			<type>boolean</type>
+			<required>No</required>
+			<default>false</default>
+			<description>When true, the request asks S3 for the stored checksum of the object (x-amz-checksum-mode). If S3 returns a checksum, the result gets the keys checksumAlgorithm (CRC32, CRC32C, CRC64NVME, SHA1 or SHA256), checksum (the base64 value) and checksumType (FULL_OBJECT, or COMPOSITE for a multipart upload without a full object checksum). The keys are not added when no checksum is stored or the provider does not support checksums. With the default false the result is unchanged.</description>
 	    </argument>
 				<return>
 			<type>struct</type>
@@ -976,6 +990,12 @@
 			<required>No</required>
 			<description>Conditional write: an ETag (with or without quotes). The object is written only if an object with this key exists and has this ETag (optimistic update). Otherwise the write fails with the error "object [bucket/key] has changed or does not exist, ETag does not match [etag] (ifMatch)" (HTTP 412) and the stored object is not changed. Cannot be used together with ifNoneMatch.</description>
 	    </argument>
+		<argument>
+			<name>checksumAlgorithm</name>
+			<type>string</type>
+			<required>No</required>
+			<description>Checksum algorithm stored with the object: CRC32, CRC32C, CRC64NVME, SHA1 or SHA256 (case insensitive). An unknown value throws an error that lists the valid values. When not set, the default of the SDK is used. A large object written with a multipart upload gets a composite checksum (checksumType COMPOSITE).</description>
+	    </argument>
 		<return>
 			<type>void</type>
 		</return>
@@ -1211,6 +1231,12 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Conditional write: an ETag (with or without quotes). The object is written only if an object with this key exists and has this ETag (optimistic update). Otherwise the write fails with the error "object [bucket/key] has changed or does not exist, ETag does not match [etag] (ifMatch)" (HTTP 412) and the stored object is not changed. Cannot be used together with ifNoneMatch.</description>
+	    </argument>
+		<argument>
+			<name>checksumAlgorithm</name>
+			<type>string</type>
+			<required>No</required>
+			<description>Checksum algorithm stored with the object: CRC32, CRC32C, CRC64NVME, SHA1 or SHA256 (case insensitive). An unknown value throws an error that lists the valid values. When not set, the default of the SDK is used. A large object written with a multipart upload gets a composite checksum (checksumType COMPOSITE).</description>
 	    </argument>
 		<return>
 			<type>void</type>

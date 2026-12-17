@@ -3387,6 +3387,7 @@ public class S3 {
 				CreateMultipartUploadRequest.Builder initBuilder = CreateMultipartUploadRequest.builder().bucket(bucketName).key(objectName).overrideConfiguration(ovr());
 				if (ct != null) initBuilder.contentType(ct);
 				if (opts != null) opts.applyTo(initBuilder);
+				Checksums.apply(initBuilder); // LDEV-7165
 				CreateMultipartUploadRequest initRequest = initBuilder.build();
 				uploadId = client.call(c -> c.createMultipartUpload(initRequest)).uploadId();
 
@@ -3699,7 +3700,7 @@ public class S3 {
 			if (objectName != null) {
 				sct.setEL("objectName", objectName);
 
-				HeadObjectResponse md = headObject(client, bucketName, objectName, null);
+				HeadObjectResponse md = Checksums.readEnabled() ? headObjectWithChecksum(client, bucketName, objectName) : headObject(client, bucketName, objectName, null);
 				if (log != null) log.debug("S3", "get meta data [" + bucketName + "/" + objectName + "]");
 
 				Map<String, Object> rmd = MetaDataStructs.rawMetadata(md);
@@ -3712,6 +3713,7 @@ public class S3 {
 				sct.setEL("lastModified", toDate(md.lastModified()));
 				sct.setEL("metadata", MetaDataStructs.toMetadata(md));
 				sct.setEL("headers", MetaDataStructs.toHeaders(md));
+				if (Checksums.readEnabled()) Checksums.addTo(sct, md);
 
 			}
 		}
@@ -3731,7 +3733,23 @@ public class S3 {
 		bucketName = improveBucketName(bucketName);
 		objectName = improveObjectName(objectName);
 		S3Info info = getRaw(bucketName, objectName);
-		if (info != null && !info.isVirtual()) return info.getMetaData();
+		if (info != null && !info.isVirtual()) {
+			Struct data = info.getMetaData();
+			// LDEV-7165: the listing does not contain checksums, read them with one HEAD request
+			if (Checksums.readEnabled() && info.isFile()) {
+				AmazonS3Client client = getAmazonS3(bucketName, null);
+				try {
+					Checksums.addTo(data, headObjectWithChecksum(client, bucketName, objectName));
+				}
+				catch (AwsServiceException ase) {
+					throw toS3Exception(ase);
+				}
+				finally {
+					client.release();
+				}
+			}
+			return data;
+		}
 		// listObjects prefix lookup can miss a key that head/getObjectMetadata sees (eventual consistency)
 		if (info == null && !Util.isEmpty(objectName)) {
 			try {
@@ -3765,7 +3783,7 @@ public class S3 {
 		HeadObjectResponse omd;
 		try {
 			if (log != null) log.debug("S3", "head [" + bucketName + "/" + objectName + "] for meta data (without acl)");
-			omd = headObject(client, bucketName, objectName, null);
+			omd = Checksums.readEnabled() ? headObjectWithChecksum(client, bucketName, objectName) : headObject(client, bucketName, objectName, null);
 		}
 		catch (AwsServiceException se) {
 			S3Exception e = toS3Exception(se);
@@ -3789,6 +3807,7 @@ public class S3 {
 		if (omd.versionId() != null) data.setEL("versionId", omd.versionId());
 		data.setEL("metadata", MetaDataStructs.toMetadata(omd));
 		data.setEL("headers", MetaDataStructs.toHeaders(omd));
+		if (Checksums.readEnabled()) Checksums.addTo(data, omd);
 		return data;
 	}
 
@@ -4550,6 +4569,12 @@ public class S3 {
 		return client.call(c -> c.headObject(b -> b.bucket(bucketName).key(objectName).versionId(versionId).overrideConfiguration(ovr())));
 	}
 
+	/** LDEV-7165: HEAD that asks for the stored checksum (x-amz-checksum-mode: ENABLED) */
+	private static HeadObjectResponse headObjectWithChecksum(AmazonS3Client client, String bucketName, String objectName) {
+		return client.call(c -> c.headObject(b -> b.bucket(bucketName).key(objectName).checksumMode(software.amazon.awssdk.services.s3.model.ChecksumMode.ENABLED)
+				.overrideConfiguration(ovr())));
+	}
+
 	static void deleteBucket(AmazonS3Client client, String bucketName) {
 		client.call(c -> c.deleteBucket(b -> b.bucket(bucketName).overrideConfiguration(ovr())));
 	}
@@ -4801,6 +4826,7 @@ public class S3 {
 		if (opts != null) opts.applyTo(b);
 		if (acl != null) setACL(b, acl);
 		WriteConditions.apply(b); // LDEV-7163
+		Checksums.apply(b); // LDEV-7165
 		return b.build();
 	}
 
