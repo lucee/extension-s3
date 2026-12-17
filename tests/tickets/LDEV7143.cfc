@@ -98,10 +98,16 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				expect( s3ListMultipartUploads( bucketNameOrPath=ctx.bucket, prefix=pending ).recordCount ).toBe( 0 );
 				expect( s3Exists( bucketName=ctx.bucket, objectName=obj ) ).toBeFalse();
 
-				// a second abort
-				expectError( function() {
+				// a second abort: Amazon S3 answers NoSuchUpload, some S3 compatible servers (current MinIO versions)
+				// accept aborting an upload that is already gone
+				var msg = "";
+				try {
 					s3AbortMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=obj, uploadId=uploadId );
-				}, "NoSuchUpload" );
+				}
+				catch ( any e ) {
+					msg = e.message & " " & ( e.detail ?: "" );
+				}
+				if ( len( trim( msg ) ) ) expect( msg ).toInclude( "NoSuchUpload" );
 				s3AbortMultipartUpload( bucketNameOrPath=ctx.bucket, objectName=obj, uploadId=uploadId, ignoreMissing=true );
 			});
 

@@ -2,7 +2,7 @@
  * LDEV-7163: conditional writes with the arguments ifNoneMatch and ifMatch of s3Write() and s3Upload().
  * https://luceeserver.atlassian.net/browse/LDEV-7163
  *
- * Runs against the S3 compatible server from the S3_CUSTOM_* environment variables (MinIO in the CI) and against
+ * Runs against the S3 compatible server from the S3_CUSTOM_* environment variables (a MinIO compatible server in the CI) and against
  * Amazon S3 when credentials are configured.
  */
 component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
@@ -47,10 +47,8 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Write( bucketName=ctx.bucket, objectName=obj, value="second", ifNoneMatch="*" );
 				} );
-				if ( !me.ignored( kind, msg ) ) {
-					expect( msg ).toInclude( "already exists (ifNoneMatch)" );
-					expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "first" );
-				}
+				expect( msg ).toInclude( "already exists (ifNoneMatch)" );
+				expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "first" );
 			}
 			finally { me.teardown( ctx ); }
 		} );
@@ -77,10 +75,8 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Write( bucketName=ctx.bucket, objectName=obj, value="v3", ifMatch='"' & etag1 & '"' );
 				} );
-				if ( !me.ignored( kind, msg ) ) {
-					expect( msg ).toInclude( "(ifMatch)" );
-					expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "v2" );
-				}
+				expect( msg ).toInclude( "(ifMatch)" );
+				expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "v2" );
 			}
 			finally { me.teardown( ctx ); }
 		} );
@@ -92,13 +88,9 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Write( bucketName=ctx.bucket, objectName=obj, value="x", ifMatch="abc" );
 				} );
-				if ( len( msg ) ) expect( msg ).toInclude( "(ifMatch)" );
-				// Amazon S3 rejects If-Match on a missing object (404). MinIO ignores it and creates the object,
-				// so on a custom server the call may succeed.
-				if ( kind == "aws" ) {
-					expect( msg ).toInclude( "(ifMatch)" );
-					expect( s3Exists( bucketName=ctx.bucket, objectName=obj ) ).toBeFalse();
-				}
+				// If-Match on a missing object is rejected (404) and the object is not created
+				expect( msg ).toInclude( "(ifMatch)" );
+				expect( s3Exists( bucketName=ctx.bucket, objectName=obj ) ).toBeFalse();
 			}
 			finally { me.teardown( ctx ); }
 		} );
@@ -140,10 +132,8 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Upload( bucketName=ctx.bucket, objectName=obj, source=f, ifNoneMatch=true );
 				} );
-				if ( !me.ignored( kind, msg ) ) {
-					expect( msg ).toInclude( "already exists (ifNoneMatch)" );
-					expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "upload one" );
-				}
+				expect( msg ).toInclude( "already exists (ifNoneMatch)" );
+				expect( s3Read( bucketName=ctx.bucket, objectName=obj ) ).toBe( "upload one" );
 
 				var etag = me.etagOf( ctx, obj );
 				s3Upload( bucketName=ctx.bucket, objectName=obj, source=f, ifMatch=etag );
@@ -164,22 +154,10 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 				var msg = failure( function() {
 					s3Upload( bucketName=ctx.bucket, objectName=obj, source=f, ifNoneMatch=true );
 				} );
-				if ( !me.ignored( kind, msg ) ) expect( msg ).toInclude( "already exists (ifNoneMatch)" );
+				expect( msg ).toInclude( "already exists (ifNoneMatch)" );
 			}
 			finally { me.teardown( ctx ); }
 		} );
-	}
-
-	/**
-	 * Older S3 compatible servers (like the MinIO image of the CI) ignore If-None-Match / If-Match on writes, the write
-	 * then succeeds. Amazon S3 must always reject it.
-	 */
-	private boolean function ignored( required string kind, required string msg ) {
-		if ( arguments.kind == "custom" && !len( arguments.msg ) ) {
-			systemOutput( "LDEV-7163: the custom S3 server ignores conditional writes, the failure assertion is skipped", true );
-			return true;
-		}
-		return false;
 	}
 
 	private string function etagOf( required struct ctx, required string obj ) {

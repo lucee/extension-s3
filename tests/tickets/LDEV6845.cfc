@@ -202,7 +202,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 	private void function deleteAllVersions( required struct ctx, required string objectName ) {
 		var versions = s3GetVersionInfo( bucketName=ctx.bucket, objectName=objectName );
 		loop query=versions {
-			var rsp = signedRequest( ctx, "DELETE", "/" & ctx.bucket & "/" & objectName, "versionId=" & encodeForURL( versions.id ) );
+			var rsp = signedRequest( ctx, "DELETE", "/" & ctx.bucket & "/" & objectName, "versionId=" & urlEncodedFormat( versions.id ) );
 			if ( rsp.status_code != 204 && rsp.status_code != 200 ) systemOutput( "LDEV6845 could not delete version: " & rsp.status_code, true );
 		}
 	}

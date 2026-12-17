@@ -315,8 +315,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 					r = s3.listMultipartUploads( Bucket = b, Prefix = "big.bin" );
 					expect( r.statusCode ).toBe( "200" );
-					// older MinIO versions do not list the uploads
-					if ( isStruct( r.data ) && r.data.keyExists( "Upload" ) ) expect( serializeJSON( r.data ) ).toInclude( uploadId );
+					expect( serializeJSON( r.data ) ).toInclude( uploadId );
 
 					var part1 = charsetDecode( repeatString( "a", 5 * 1024 * 1024 ), "utf-8" );
 					r = s3.putPart( Bucket = b, Key = "big.bin", UploadId = uploadId, PartNumber = 1, body = part1 );
@@ -384,10 +383,8 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 					r = s3.getBucketAccess( Bucket = b );
 					expect( r.statusCode ).toBe( "200" );
 
-					// older S3 compatible servers (the MinIO image of the CI) answer 501 NotImplemented
 					r = s3.listBucketObjectVersions( Bucket = b );
-					expect( [ "200", "501" ] ).toInclude( r.statusCode );
-					if ( r.statusCode == 501 ) expect( r.error.Code ).toBe( "NotImplemented" );
+					expect( r.statusCode ).toBe( "200" );
 				}
 				finally {
 					dropBucket( s3, b );
