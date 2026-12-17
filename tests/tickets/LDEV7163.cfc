@@ -18,6 +18,8 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 
 	private struct function setup( required string kind ) {
 		if ( arguments.kind == "custom" ) return CustomS3::prepare( "7163" );
+		// drop settings (for example the custom host) that earlier tests left in the application settings
+		application action="update" s3={};
 		var cred = Util::getAWSCredentials();
 		application action="update" s3={ accessKeyId: cred.ACCESS_KEY_ID, awsSecretKey: cred.SECRET_KEY };
 		var bucket = Util::createBucketName( "7163" );
