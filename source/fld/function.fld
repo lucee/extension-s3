@@ -2878,6 +2878,28 @@
 			<type>struct</type>
 		</return>
 	</function>
+	<!-- S3FacadeCall (LDEV-7168, internal) -->
+	<function>
+		<name>S3FacadeCall</name>
+		<class maven="{maven}">org.lucee.extension.resource.s3.function.S3FacadeCall</class>
+		<description>Internal function of the component org.lucee.extension.s3.S3Client, do not call it directly.</description>
+		<status>hidden</status>
+		<argument>
+			<name>action</name>
+			<type>string</type>
+			<required>Yes</required>
+			<description>request, presign, sign, credentials or region</description>
+		</argument>
+		<argument>
+			<name>options</name>
+			<type>struct</type>
+			<required>No</required>
+			<description>the options of the action</description>
+		</argument>
+		<return>
+			<type>any</type>
+		</return>
+	</function>
 
 
 	<!-- S3GetVersionInfo -->

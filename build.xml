@@ -195,6 +195,10 @@ resource: "[{'class':'${class}','maven':'${mvnCoordinate}','scheme':'s3','lock-t
           replace="${mvnCoordinate}" 
           byline="true"/>
 
+      <!-- LDEV-7168: components (org.lucee.extension.s3.S3Client), Lucee deploys them to lucee-server/context/components -->
+      <copy todir="${dist}/extension/components">
+        <fileset dir="source/components"/>
+      </copy>
 
         <!-- Zip everything -->
         <zip destfile="${dist}/${filename}-${bundleversion}.lex">
