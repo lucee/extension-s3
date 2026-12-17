@@ -989,6 +989,8 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Conditional write: an ETag (with or without quotes). The object is written only if an object with this key exists and has this ETag (optimistic update). Otherwise the write fails with the error "object [bucket/key] has changed or does not exist, ETag does not match [etag] (ifMatch)" (HTTP 412) and the stored object is not changed. Cannot be used together with ifNoneMatch.</description>
+	    </argument>
+		<argument>
 			<name>checksumAlgorithm</name>
 			<type>string</type>
 			<required>No</required>
@@ -1229,6 +1231,8 @@
 			<type>string</type>
 			<required>No</required>
 			<description>Conditional write: an ETag (with or without quotes). The object is written only if an object with this key exists and has this ETag (optimistic update). Otherwise the write fails with the error "object [bucket/key] has changed or does not exist, ETag does not match [etag] (ifMatch)" (HTTP 412) and the stored object is not changed. Cannot be used together with ifNoneMatch.</description>
+	    </argument>
+		<argument>
 			<name>checksumAlgorithm</name>
 			<type>string</type>
 			<required>No</required>

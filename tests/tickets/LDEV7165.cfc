@@ -31,6 +31,25 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		}
 	}
 
+	/**
+	 * Older S3 compatible servers (like the MinIO image of the CI) do not support the additional checksums of the SDK
+	 * (they answer XAmzContentSHA256Mismatch or NotImplemented), the checksum specs are skipped there.
+	 */
+	private boolean function unsupported( required string kind, required struct ctx ) {
+		if ( arguments.kind != "custom" ) return false;
+		try {
+			s3Write( bucketName=arguments.ctx.bucket, objectName=CustomS3::key( arguments.ctx, "probe-" & createUUID() & ".txt" ), value="probe", checksumAlgorithm="SHA256" );
+			return false;
+		}
+		catch ( any e ) {
+			if ( findNoCase( "XAmzContentSHA256Mismatch", e.message ) || findNoCase( "NotImplemented", e.message ) ) {
+				systemOutput( "LDEV-7165: the custom S3 server does not support additional checksums, spec skipped", true );
+				return true;
+			}
+			rethrow;
+		}
+	}
+
 	private string function sha256b64( required string text ) {
 		return binaryEncode( binaryDecode( lcase( hash( arguments.text, "SHA-256" ) ), "hex" ), "base64" );
 	}
@@ -40,6 +59,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		it( title="s3Write with checksumAlgorithm SHA256 stores a SHA256 checksum", body=function() {
 			var ctx = me.setup( kind );
 			try {
+				if ( me.unsupported( kind, ctx ) ) return;
 				var obj = CustomS3::key( ctx, "sha-" & createUUID() & ".txt" );
 				s3Write( bucketName=ctx.bucket, objectName=obj, value="checksum me", checksumAlgorithm="sha256" );
 				var md = s3GetMetaData( bucketNameOrPath=ctx.bucket, objectName=obj, checksum=true );
@@ -53,6 +73,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		it( title="s3Upload with checksumAlgorithm CRC32C stores a CRC32C checksum", body=function() {
 			var ctx = me.setup( kind );
 			try {
+				if ( me.unsupported( kind, ctx ) ) return;
 				var f = expandPath( "{temp-directory}/ldev7165-upload.txt" );
 				fileWrite( f, "crc upload" );
 				var obj = CustomS3::key( ctx, "crc-" & createUUID() & ".txt" );
@@ -67,6 +88,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		it( title="s3GetMetaData without checksum has no checksum keys", body=function() {
 			var ctx = me.setup( kind );
 			try {
+				if ( me.unsupported( kind, ctx ) ) return;
 				var obj = CustomS3::key( ctx, "plain-" & createUUID() & ".txt" );
 				s3Write( bucketName=ctx.bucket, objectName=obj, value="plain", checksumAlgorithm="SHA256" );
 				var md = s3GetMetaData( bucketNameOrPath=ctx.bucket, objectName=obj );
@@ -81,6 +103,7 @@ component extends="org.lucee.cfml.test.LuceeTestCase" labels="s3" {
 		it( title="StoreGetMetaData with checksum=true returns the checksum", body=function() {
 			var ctx = me.setup( kind );
 			try {
+				if ( me.unsupported( kind, ctx ) ) return;
 				var obj = CustomS3::key( ctx, "store-" & createUUID() & ".txt" );
 				s3Write( bucketName=ctx.bucket, objectName=obj, value="store checksum", checksumAlgorithm="SHA256" );
 				var md = storeGetMetaData( "s3:///" & ctx.bucket & "/" & obj, true );
