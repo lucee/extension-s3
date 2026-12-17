@@ -383,7 +383,8 @@ public class AmazonS3Client {
 								+ "Set accessKeyId and secretAccessKey (function arguments, Application.cfc, LUCEE_S3_ACCESSKEYID / LUCEE_S3_SECRETACCESSKEY, or the s3:// URL), "
 								+ "or provide credentials through the AWS default credentials provider chain "
 								+ "(AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, Java system properties aws.accessKeyId / aws.secretAccessKey, "
-								+ "the ~/.aws credentials profile, an ECS task role, or an EC2 instance role).")
+								+ "the ~/.aws credentials or config profile (including SSO and assume-role profiles), a web identity token (AWS_WEB_IDENTITY_TOKEN_FILE / AWS_ROLE_ARN), "
+								+ "container credentials (ECS task role, EKS pod identity), or an EC2 instance role).")
 						.cause(e).build();
 			}
 		}

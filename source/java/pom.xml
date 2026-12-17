@@ -236,6 +236,27 @@
       <version>2.61.1</version>
       <scope>compile</scope>
     </dependency>
+    <!-- LDEV-7162: profiles that assume a role (sts) or use IAM Identity Center (sso, ssooidc) in the default credential chain -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>sts</artifactId>
+      <version>2.61.1</version>
+      <scope>compile</scope>
+    </dependency>
+    <!-- LDEV-7162: profiles that assume a role (sts) or use IAM Identity Center (sso, ssooidc) in the default credential chain -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>sso</artifactId>
+      <version>2.61.1</version>
+      <scope>compile</scope>
+    </dependency>
+    <!-- LDEV-7162: profiles that assume a role (sts) or use IAM Identity Center (sso, ssooidc) in the default credential chain -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>ssooidc</artifactId>
+      <version>2.61.1</version>
+      <scope>compile</scope>
+    </dependency>
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>s3-transfer-manager</artifactId>
