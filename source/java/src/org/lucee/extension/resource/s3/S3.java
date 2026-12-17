@@ -3597,7 +3597,7 @@ public class S3 {
 					+ (h.crt ? " (CRT)" : ""));
 		}
 		catch (AwsServiceException ase) {
-			throw toS3Exception(ase);
+			throw toS3Exception(ase, bucketName, objectName);
 		}
 		catch (SdkException e) {
 			throw toS3Exception(e);
@@ -3619,7 +3619,7 @@ public class S3 {
 			flushExists(bucketName, objectName);
 		}
 		catch (AwsServiceException ase) {
-			throw toS3Exception(ase);
+			throw toS3Exception(ase, bucketName, objectName);
 		}
 		catch (SdkException e) {
 			throw toS3Exception(e);
