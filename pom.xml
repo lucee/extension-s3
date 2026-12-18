@@ -11,8 +11,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.build.timestamp.format>yyyy-MM-dd HH:mm:ss</maven.build.timestamp.format>
-        <maven.compiler.source>11</maven.compiler.source>
-        <maven.compiler.target>11</maven.compiler.target>
+        <maven.compiler.release>11</maven.compiler.release>
         <id>17AB52DE-B300-A94B-E058BD978511E39E</id>
         <image>https://raw.githubusercontent.com/lucee/extension-s3/master/source/images/logo.png</image>
         <buildDate>${maven.build.timestamp}</buildDate>
